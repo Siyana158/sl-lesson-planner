@@ -1,0 +1,822 @@
+"use client";
+
+import { useRef, useState } from "react";
+import {
+  Download,
+  Printer,
+  Pencil,
+  Check,
+  Save,
+  ArrowLeft,
+  Loader2,
+  CheckCircle2,
+} from "lucide-react";
+import { getLanguageFontClass, NIE_LABELS } from "@/lib/i18n";
+import type {
+  LessonPlanRecord,
+  PeriodPlan,
+  TeachingLearningProcess,
+} from "@/types/lesson-plan";
+
+interface LessonPlanPreviewProps {
+  plan: LessonPlanRecord;
+  onUpdatePlan: (updated: LessonPlanRecord) => Promise<void>;
+  onBack: () => void;
+  saving?: boolean;
+}
+
+const FIVE_E_KEYS: Array<keyof TeachingLearningProcess> = [
+  "engagement",
+  "exploration",
+  "explanation",
+  "elaboration",
+  "evaluation",
+];
+
+export function LessonPlanPreview({
+  plan,
+  onUpdatePlan,
+  onBack,
+  saving = false,
+}: LessonPlanPreviewProps) {
+  const exportRef = useRef<HTMLDivElement>(null);
+  const [draft, setDraft] = useState<LessonPlanRecord>(plan);
+  const [editMode, setEditMode] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(false);
+
+  const labels = NIE_LABELS[draft.language] || NIE_LABELS.English;
+  const fontClass = getLanguageFontClass(draft.language);
+
+  function updatePeriod(
+    periodIdx: number,
+    updater: (period: PeriodPlan) => PeriodPlan
+  ) {
+    setDraft((prev) => {
+      const nextPeriods = prev.generated_content.periods.map((p, idx) =>
+        idx === periodIdx ? updater(p) : p
+      );
+      return {
+        ...prev,
+        generated_content: {
+          ...prev.generated_content,
+          periods: nextPeriods,
+        },
+      };
+    });
+  }
+
+  async function handleSaveEdits() {
+    await onUpdatePlan(draft);
+    setEditMode(false);
+    setSavedNotice(true);
+    setTimeout(() => setSavedNotice(false), 3000);
+  }
+
+  async function handleDownloadPdf() {
+    if (!exportRef.current) return;
+    // Exit edit mode first so textareas render as clean static text
+    if (editMode) {
+      setEditMode(false);
+      await new Promise((r) => setTimeout(r, 80));
+    }
+
+    setDownloadingPdf(true);
+    try {
+      const html2pdfModule = await import("html2pdf.js");
+      const html2pdf = html2pdfModule.default || html2pdfModule;
+
+      const safeSubject = draft.subject
+        .replace(/[^a-zA-Z0-9\u0B80-\u0BFF\u0D80-\u0DFF]+/g, "_")
+        .slice(0, 30);
+      const safeGrade = draft.grade.replace(/\s+/g, "_");
+      const filename = `LessonPlan_${safeGrade}_${safeSubject}_${draft.term.replace(
+        /\s+/g,
+        ""
+      )}.pdf`;
+
+      await html2pdf()
+        .set({
+          margin: [8, 8, 8, 8],
+          filename,
+          image: { type: "jpeg", quality: 0.96 },
+          html2canvas: {
+            scale: 2,
+            useCORS: true,
+            backgroundColor: "#ffffff",
+            logging: false,
+          },
+          jsPDF: {
+            unit: "mm",
+            format: "a4",
+            orientation: "landscape",
+          },
+          pagebreak: { mode: ["css", "legacy"] },
+        })
+        .from(exportRef.current)
+        .save();
+    } catch (err) {
+      console.error("PDF export failed:", err);
+      // Graceful fallback to browser print dialog
+      window.print();
+    } finally {
+      setDownloadingPdf(false);
+    }
+  }
+
+  function handlePrint() {
+    if (editMode) {
+      setEditMode(false);
+      setTimeout(() => window.print(), 100);
+    } else {
+      window.print();
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      {/* Action Toolbar (Hidden when printing) */}
+      <div className="no-print sticky top-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white/95 backdrop-blur px-4 py-3 shadow-md">
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Back
+          </button>
+          <div className="hidden sm:block">
+            <p className="text-sm font-bold text-slate-900">
+              {draft.grade} · {draft.subject}
+            </p>
+            <p className="text-xs text-slate-500">
+              {draft.language} · {draft.total_periods} Period
+              {draft.total_periods > 1 ? "s" : ""} · {draft.term}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {savedNotice && (
+            <span className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 bg-blue-50 px-2.5 py-1.5 rounded-lg">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Saved
+            </span>
+          )}
+
+          {editMode ? (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleSaveEdits}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-60 transition cursor-pointer"
+            >
+              {saving ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Save className="h-4 w-4" />
+              )}
+              Save Changes
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setEditMode(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition cursor-pointer"
+            >
+              <Pencil className="h-4 w-4" />
+              Edit Inline
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handlePrint}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition cursor-pointer"
+          >
+            <Printer className="h-4 w-4" />
+            Print
+          </button>
+
+          <button
+            type="button"
+            disabled={downloadingPdf}
+            onClick={handleDownloadPdf}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-800 disabled:opacity-60 transition cursor-pointer"
+          >
+            {downloadingPdf ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Exporting PDF...
+              </>
+            ) : (
+              <>
+                <Download className="h-4 w-4" />
+                Download PDF
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {editMode && (
+        <div className="no-print flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+          <span>
+            <strong>Inline Edit Mode Active:</strong> Click any field inside the
+            official table below to customize wording before exporting to PDF.
+          </span>
+          <button
+            type="button"
+            onClick={handleSaveEdits}
+            className="inline-flex items-center gap-1 font-bold text-amber-900 underline cursor-pointer"
+          >
+            <Check className="h-3.5 w-3.5" />
+            Done
+          </button>
+        </div>
+      )}
+
+      {/* Printable & PDF Export Root — uses explicit hex colors so html2canvas never hits oklch() */}
+      <div
+        ref={exportRef}
+        id="nie-pdf-export-root"
+        className={`space-y-8 ${fontClass}`}
+        style={{ backgroundColor: "#ffffff", color: "#0f172a" }}
+      >
+        {(draft.generated_content?.periods || []).map((period, pIdx) => (
+          <article
+            key={pIdx}
+            className="nie-period-sheet rounded-2xl p-5 sm:p-7 shadow-sm"
+            style={{
+              backgroundColor: "#ffffff",
+              border: "1px solid #cbd5e1",
+              pageBreakAfter:
+                pIdx < draft.generated_content.periods.length - 1
+                  ? "always"
+                  : "auto",
+            }}
+          >
+            {/* Official Document Header */}
+            <div
+              style={{
+                borderBottom: "2px solid #1d4ed8",
+                paddingBottom: "10px",
+                marginBottom: "14px",
+                textAlign: "center",
+              }}
+            >
+              <h1
+                style={{
+                  fontSize: "18px",
+                  fontWeight: 800,
+                  color: "#1e3a8a",
+                  margin: 0,
+                }}
+              >
+                {labels.documentTitle}
+              </h1>
+              <p
+                style={{
+                  fontSize: "11.5px",
+                  color: "#475569",
+                  margin: "3px 0 0 0",
+                }}
+              >
+                {labels.subtitle}
+              </p>
+            </div>
+
+            {/* Metadata Header Block */}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+                gap: "8px 16px",
+                padding: "10px 12px",
+                marginBottom: "14px",
+                backgroundColor: "#f8fafc",
+                border: "1px solid #94a3b8",
+                borderRadius: "6px",
+                fontSize: "12.5px",
+              }}
+            >
+              <div>
+                <span style={{ fontWeight: 700, color: "#334155" }}>
+                  {labels.school}:{" "}
+                </span>
+                <span>{draft.school}</span>
+              </div>
+              <div>
+                <span style={{ fontWeight: 700, color: "#334155" }}>
+                  {labels.teacher}:{" "}
+                </span>
+                <span>{draft.teacher_name}</span>
+              </div>
+              <div>
+                <span style={{ fontWeight: 700, color: "#334155" }}>
+                  {labels.grade}:{" "}
+                </span>
+                <span>{draft.grade}</span>
+              </div>
+              <div>
+                <span style={{ fontWeight: 700, color: "#334155" }}>
+                  {labels.subject}:{" "}
+                </span>
+                <span>{draft.subject}</span>
+              </div>
+              <div>
+                <span style={{ fontWeight: 700, color: "#334155" }}>
+                  {labels.term}:{" "}
+                </span>
+                <span>{labels.terms[draft.term] || draft.term}</span>
+              </div>
+              <div>
+                <span style={{ fontWeight: 700, color: "#334155" }}>
+                  {labels.date}:{" "}
+                </span>
+                {editMode ? (
+                  <input
+                    type="date"
+                    value={period.date || ""}
+                    onChange={(e) =>
+                      updatePeriod(pIdx, (p) => ({
+                        ...p,
+                        date: e.target.value,
+                      }))
+                    }
+                    style={{
+                      border: "1px solid #94a3b8",
+                      borderRadius: "4px",
+                      padding: "1px 4px",
+                      fontSize: "12px",
+                    }}
+                  />
+                ) : (
+                  <span>{period.date || "—"}</span>
+                )}
+              </div>
+              <div>
+                <span style={{ fontWeight: 700, color: "#334155" }}>
+                  {labels.period}:{" "}
+                </span>
+                <span>
+                  {period.period_number} / {draft.total_periods}
+                </span>
+              </div>
+              <div>
+                <span style={{ fontWeight: 700, color: "#334155" }}>
+                  {labels.duration}:{" "}
+                </span>
+                <span>
+                  {period.duration_minutes || draft.minutes_per_period}{" "}
+                  {labels.minutesUnit}
+                </span>
+              </div>
+            </div>
+
+            {/* Unit & Subtopic Row */}
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: "12px",
+                marginBottom: "12px",
+                fontSize: "13px",
+              }}
+            >
+              <div style={{ flex: "1 1 240px" }}>
+                <strong style={{ color: "#1e3a8a" }}>{labels.unitTitle}: </strong>
+                {editMode ? (
+                  <input
+                    type="text"
+                    value={draft.generated_content.unit_title}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        generated_content: {
+                          ...prev.generated_content,
+                          unit_title: e.target.value,
+                        },
+                      }))
+                    }
+                    style={{
+                      width: "100%",
+                      border: "1px solid #94a3b8",
+                      borderRadius: "4px",
+                      padding: "3px 6px",
+                      marginTop: "2px",
+                    }}
+                  />
+                ) : (
+                  <span>{draft.generated_content.unit_title}</span>
+                )}
+              </div>
+              <div style={{ flex: "1 1 240px" }}>
+                <strong style={{ color: "#1e3a8a" }}>{labels.subtopic}: </strong>
+                {editMode ? (
+                  <input
+                    type="text"
+                    value={period.lesson_subtopic}
+                    onChange={(e) =>
+                      updatePeriod(pIdx, (p) => ({
+                        ...p,
+                        lesson_subtopic: e.target.value,
+                      }))
+                    }
+                    style={{
+                      width: "100%",
+                      border: "1px solid #94a3b8",
+                      borderRadius: "4px",
+                      padding: "3px 6px",
+                      marginTop: "2px",
+                    }}
+                  />
+                ) : (
+                  <span>{period.lesson_subtopic}</span>
+                )}
+              </div>
+            </div>
+
+            {/* Official 6-Column NIE Table */}
+            <div style={{ overflowX: "auto" }}>
+              <table className="nie-table">
+                <thead>
+                  <tr>
+                    <th style={{ width: "13%" }}>{labels.colCompetency}</th>
+                    <th style={{ width: "13%" }}>{labels.colCompetencyLevel}</th>
+                    <th style={{ width: "16%" }}>{labels.colLearningOutcomes}</th>
+                    <th style={{ width: "32%" }}>
+                      {labels.colTeachingLearningProcess}
+                    </th>
+                    <th style={{ width: "13%" }}>{labels.colTeachingAids}</th>
+                    <th style={{ width: "13%" }}>{labels.colAssessment}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    {/* Competency */}
+                    <td>
+                      {editMode ? (
+                        <textarea
+                          rows={6}
+                          value={period.competency}
+                          onChange={(e) =>
+                            updatePeriod(pIdx, (p) => ({
+                              ...p,
+                              competency: e.target.value,
+                            }))
+                          }
+                          style={{
+                            width: "100%",
+                            border: "1px solid #94a3b8",
+                            borderRadius: "4px",
+                            padding: "4px",
+                            fontSize: "12px",
+                          }}
+                        />
+                      ) : (
+                        <p style={{ margin: 0 }}>{period.competency}</p>
+                      )}
+                    </td>
+
+                    {/* Competency Level */}
+                    <td>
+                      {editMode ? (
+                        <textarea
+                          rows={6}
+                          value={period.competency_level}
+                          onChange={(e) =>
+                            updatePeriod(pIdx, (p) => ({
+                              ...p,
+                              competency_level: e.target.value,
+                            }))
+                          }
+                          style={{
+                            width: "100%",
+                            border: "1px solid #94a3b8",
+                            borderRadius: "4px",
+                            padding: "4px",
+                            fontSize: "12px",
+                          }}
+                        />
+                      ) : (
+                        <p style={{ margin: 0 }}>{period.competency_level}</p>
+                      )}
+                    </td>
+
+                    {/* Learning Outcomes */}
+                    <td>
+                      {editMode ? (
+                        <textarea
+                          rows={8}
+                          value={(period.learning_outcomes || []).join("\n")}
+                          onChange={(e) =>
+                            updatePeriod(pIdx, (p) => ({
+                              ...p,
+                              learning_outcomes: e.target.value
+                                .split("\n")
+                                .filter((line) => line.trim().length > 0),
+                            }))
+                          }
+                          style={{
+                            width: "100%",
+                            border: "1px solid #94a3b8",
+                            borderRadius: "4px",
+                            padding: "4px",
+                            fontSize: "12px",
+                          }}
+                        />
+                      ) : (
+                        <ul
+                          style={{
+                            margin: 0,
+                            paddingLeft: "16px",
+                            listStyleType: "disc",
+                          }}
+                        >
+                          {(period.learning_outcomes || []).map((item, i) => (
+                            <li key={i} style={{ marginBottom: "4px" }}>
+                              {item}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </td>
+
+                    {/* Teaching-Learning Process (5E Steps) */}
+                    <td>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                        {FIVE_E_KEYS.map((stepKey) => {
+                          const step = period.teaching_learning_process?.[stepKey];
+                          if (!step) return null;
+                          return (
+                            <div
+                              key={stepKey}
+                              style={{
+                                borderBottom:
+                                  stepKey !== "evaluation"
+                                    ? "1px dashed #cbd5e1"
+                                    : "none",
+                                paddingBottom:
+                                  stepKey !== "evaluation" ? "6px" : "0",
+                              }}
+                            >
+                              <div
+                                style={{
+                                  display: "flex",
+                                  justifyContent: "space-between",
+                                  alignItems: "center",
+                                  fontWeight: 700,
+                                  color: "#1d4ed8",
+                                  marginBottom: "3px",
+                                }}
+                              >
+                                <span>{labels.fiveE[stepKey]}</span>
+                                <span
+                                  style={{
+                                    fontSize: "11px",
+                                    color: "#475569",
+                                    fontWeight: 600,
+                                  }}
+                                >
+                                  ({step.time_minutes} {labels.minutesUnit})
+                                </span>
+                              </div>
+
+                              {editMode ? (
+                                <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                                  <textarea
+                                    rows={2}
+                                    value={step.teacher_activity}
+                                    onChange={(e) =>
+                                      updatePeriod(pIdx, (p) => ({
+                                        ...p,
+                                        teaching_learning_process: {
+                                          ...p.teaching_learning_process,
+                                          [stepKey]: {
+                                            ...p.teaching_learning_process[stepKey],
+                                            teacher_activity: e.target.value,
+                                          },
+                                        },
+                                      }))
+                                    }
+                                    style={{
+                                      width: "100%",
+                                      border: "1px solid #94a3b8",
+                                      borderRadius: "4px",
+                                      padding: "3px",
+                                      fontSize: "11.5px",
+                                    }}
+                                  />
+                                  <textarea
+                                    rows={2}
+                                    value={step.student_activity}
+                                    onChange={(e) =>
+                                      updatePeriod(pIdx, (p) => ({
+                                        ...p,
+                                        teaching_learning_process: {
+                                          ...p.teaching_learning_process,
+                                          [stepKey]: {
+                                            ...p.teaching_learning_process[stepKey],
+                                            student_activity: e.target.value,
+                                          },
+                                        },
+                                      }))
+                                    }
+                                    style={{
+                                      width: "100%",
+                                      border: "1px solid #94a3b8",
+                                      borderRadius: "4px",
+                                      padding: "3px",
+                                      fontSize: "11.5px",
+                                    }}
+                                  />
+                                </div>
+                              ) : (
+                                <>
+                                  <p style={{ margin: "0 0 2px 0" }}>
+                                    <strong>{labels.teacherActivity}:</strong>{" "}
+                                    {step.teacher_activity}
+                                  </p>
+                                  <p style={{ margin: 0 }}>
+                                    <strong>{labels.studentActivity}:</strong>{" "}
+                                    {step.student_activity}
+                                  </p>
+                                </>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </td>
+
+                    {/* Teaching Aids */}
+                    <td>
+                      {editMode ? (
+                        <textarea
+                          rows={8}
+                          value={(period.teaching_aids || []).join("\n")}
+                          onChange={(e) =>
+                            updatePeriod(pIdx, (p) => ({
+                              ...p,
+                              teaching_aids: e.target.value
+                                .split("\n")
+                                .filter((line) => line.trim().length > 0),
+                            }))
+                          }
+                          style={{
+                            width: "100%",
+                            border: "1px solid #94a3b8",
+                            borderRadius: "4px",
+                            padding: "4px",
+                            fontSize: "12px",
+                          }}
+                        />
+                      ) : (
+                        <ul
+                          style={{
+                            margin: 0,
+                            paddingLeft: "16px",
+                            listStyleType: "disc",
+                          }}
+                        >
+                          {(period.teaching_aids || []).map((item, i) => (
+                            <li key={i} style={{ marginBottom: "4px" }}>
+                              {item}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </td>
+
+                    {/* Assessment / Evaluation */}
+                    <td>
+                      {editMode ? (
+                        <textarea
+                          rows={8}
+                          value={(period.assessment || []).join("\n")}
+                          onChange={(e) =>
+                            updatePeriod(pIdx, (p) => ({
+                              ...p,
+                              assessment: e.target.value
+                                .split("\n")
+                                .filter((line) => line.trim().length > 0),
+                            }))
+                          }
+                          style={{
+                            width: "100%",
+                            border: "1px solid #94a3b8",
+                            borderRadius: "4px",
+                            padding: "4px",
+                            fontSize: "12px",
+                          }}
+                        />
+                      ) : (
+                        <ul
+                          style={{
+                            margin: 0,
+                            paddingLeft: "16px",
+                            listStyleType: "disc",
+                          }}
+                        >
+                          {(period.assessment || []).map((item, i) => (
+                            <li key={i} style={{ marginBottom: "4px" }}>
+                              {item}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            {/* Follow-up / Homework */}
+            {period.homework && (
+              <div
+                style={{
+                  marginTop: "10px",
+                  padding: "8px 10px",
+                  backgroundColor: "#f8fafc",
+                  border: "1px solid #cbd5e1",
+                  borderRadius: "4px",
+                  fontSize: "12.5px",
+                }}
+              >
+                <strong style={{ color: "#1e3a8a" }}>{labels.homework}: </strong>
+                {editMode ? (
+                  <input
+                    type="text"
+                    value={period.homework}
+                    onChange={(e) =>
+                      updatePeriod(pIdx, (p) => ({
+                        ...p,
+                        homework: e.target.value,
+                      }))
+                    }
+                    style={{
+                      width: "100%",
+                      border: "1px solid #94a3b8",
+                      borderRadius: "4px",
+                      padding: "3px 6px",
+                      marginTop: "3px",
+                    }}
+                  />
+                ) : (
+                  <span>{period.homework}</span>
+                )}
+              </div>
+            )}
+
+            {/* Official Signature Footer */}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(3, 1fr)",
+                gap: "24px",
+                marginTop: "26px",
+                paddingTop: "10px",
+                fontSize: "11.5px",
+                color: "#334155",
+                textAlign: "center",
+              }}
+            >
+              <div>
+                <div
+                  style={{
+                    borderTop: "1px dotted #475569",
+                    paddingTop: "5px",
+                  }}
+                >
+                  {labels.teacherSignature}
+                </div>
+              </div>
+              <div>
+                <div
+                  style={{
+                    borderTop: "1px dotted #475569",
+                    paddingTop: "5px",
+                  }}
+                >
+                  {labels.sectionalHeadSignature}
+                </div>
+              </div>
+              <div>
+                <div
+                  style={{
+                    borderTop: "1px dotted #475569",
+                    paddingTop: "5px",
+                  }}
+                >
+                  {labels.principalSignature}
+                </div>
+              </div>
+            </div>
+          </article>
+        ))}
+      </div>
+    </div>
+  );
+}

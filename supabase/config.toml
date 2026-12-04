@@ -1,0 +1,4 @@
+project_id = "sl-lesson-planner"
+
+[functions.generate-lesson-plan]
+verify_jwt = true
