@@ -316,9 +316,14 @@ Produce the complete JSON for all ${totalPeriods} periods now.`;
     }
 
     // Call Google Gemini API (gemini-2.5-flash)
-    const geminiEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-      geminiApiKey
-    )}`;
+    // Automatically supports both Google AI Studio keys (AIza...) and Vertex AI Express keys (AQ....)
+    const geminiEndpoint = geminiApiKey.startsWith("AQ.")
+      ? `https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
+          geminiApiKey
+        )}`
+      : `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
+          geminiApiKey
+        )}`;
 
     const geminiResponse = await fetch(geminiEndpoint, {
       method: "POST",
