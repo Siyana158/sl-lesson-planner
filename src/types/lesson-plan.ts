@@ -41,6 +41,7 @@ export interface PeriodPlan {
   teaching_aids: string[];
   assessment: string[];
   homework: string;
+  remarks?: string;
 }
 
 export interface GeneratedLessonContent {

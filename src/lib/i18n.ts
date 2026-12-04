@@ -27,6 +27,18 @@ export interface NieDocumentLabels {
   teacherSignature: string;
   principalSignature: string;
   sectionalHeadSignature: string;
+  notesOfLesson: {
+    tabLabel: string;
+    planTabLabel: string;
+    documentTitle: string;
+    subtitle: string;
+    colDatePeriod: string;
+    colTopicCompetency: string;
+    colTeachingSummary: string;
+    colAidsAssessment: string;
+    colRemarks: string;
+    remarksPlaceholder: string;
+  };
   fiveE: {
     engagement: string;
     exploration: string;
@@ -65,6 +77,18 @@ export const NIE_LABELS: Record<LessonLanguage, NieDocumentLabels> = {
     teacherSignature: "ஆசிரியர் கையொப்பம்",
     sectionalHeadSignature: "பிரிவுத் தலைவர் கையொப்பம்",
     principalSignature: "அதிபர் கையொப்பம்",
+    notesOfLesson: {
+      tabLabel: "பாடக்குறிப்பு (Notes of Lesson)",
+      planTabLabel: "5E பாடத்திட்டம் (Lesson Plan)",
+      documentTitle: "தினசரிப் பாடக்குறிப்பு (Notes of Lesson)",
+      subtitle: "இலங்கைப் பாடசாலைகள் — ஆசிரியர் வகுப்பறைக் கற்பித்தல் குறிப்புப் பதிவேடு",
+      colDatePeriod: "திகதி & பாடவேளை",
+      colTopicCompetency: "தலைப்பு & தேர்ச்சி மட்டம்",
+      colTeachingSummary: "கற்றல் பேறுகள் & கற்பித்தல் சுருக்கம்",
+      colAidsAssessment: "துணைச்சாதனங்கள், மதிப்பீடு & வீட்டு வேலை",
+      colRemarks: "ஆசிரியர் சுயமதிப்பீடு / குறிப்பு",
+      remarksPlaceholder: "பாடம் பூர்த்தியானதா / தொடர வேண்டியவை...",
+    },
     fiveE: {
       engagement: "1. ஈடுபடுத்தல்",
       exploration: "2. ஆராய்தல்",
@@ -105,6 +129,18 @@ export const NIE_LABELS: Record<LessonLanguage, NieDocumentLabels> = {
     teacherSignature: "ගුරුවරයාගේ අත්සන",
     sectionalHeadSignature: "අංශ ප්‍රධානී අත්සන",
     principalSignature: "විදුහල්පති අත්සන",
+    notesOfLesson: {
+      tabLabel: "පාඩම් සටහන (Notes of Lesson)",
+      planTabLabel: "5E පාඩම් සැලැස්ම (Lesson Plan)",
+      documentTitle: "දෛනික පාඩම් සටහන (Notes of Lesson)",
+      subtitle: "ශ්‍රී ලංකා පාසල් — ගුරු පන්ති කාමර ඉගැන්වීම් සටහන් පොත",
+      colDatePeriod: "දිනය සහ කාලච්ඡේදය",
+      colTopicCompetency: "මාතෘකාව සහ නිපුණතා මට්ටම",
+      colTeachingSummary: "ඉගෙනුම් ඵල සහ ඉගැන්වීම් සාරාංශය",
+      colAidsAssessment: "ආධාරක, ඇගයීම සහ ගෙදර වැඩ",
+      colRemarks: "ගුරු ස්වයං ඇගයීම / සටහන්",
+      remarksPlaceholder: "පාඩම සම්පූර්ණ වූයේද / ඉදිරි සටහන්...",
+    },
     fiveE: {
       engagement: "1. සම්බන්ධ කර ගැනීම (Engagement)",
       exploration: "2. ගවේෂණය (Exploration)",
@@ -145,6 +181,18 @@ export const NIE_LABELS: Record<LessonLanguage, NieDocumentLabels> = {
     teacherSignature: "Teacher's Signature",
     sectionalHeadSignature: "Sectional Head's Signature",
     principalSignature: "Principal's Signature",
+    notesOfLesson: {
+      tabLabel: "Daily Notes of Lesson",
+      planTabLabel: "5E Lesson Plan",
+      documentTitle: "DAILY NOTES OF LESSON",
+      subtitle: "Sri Lankan School Classroom Register — Concise Daily Teaching Notes",
+      colDatePeriod: "Date & Period",
+      colTopicCompetency: "Topic & Competency Level",
+      colTeachingSummary: "Learning Outcomes & Teaching Summary",
+      colAidsAssessment: "Aids, Assessment & Homework",
+      colRemarks: "Teacher's Self-Evaluation / Remarks",
+      remarksPlaceholder: "Lesson completed / follow-up notes...",
+    },
     fiveE: {
       engagement: "1. Engagement",
       exploration: "2. Exploration",

@@ -10,6 +10,8 @@ import {
   ArrowLeft,
   Loader2,
   CheckCircle2,
+  ClipboardList,
+  NotebookPen,
 } from "lucide-react";
 import { getLanguageFontClass, NIE_LABELS } from "@/lib/i18n";
 import type {
@@ -41,6 +43,9 @@ export function LessonPlanPreview({
 }: LessonPlanPreviewProps) {
   const exportRef = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<LessonPlanRecord>(plan);
+  const [docView, setDocView] = useState<"lesson_plan" | "notes_of_lesson">(
+    "lesson_plan"
+  );
   const [editMode, setEditMode] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -90,7 +95,9 @@ export function LessonPlanPreview({
         .replace(/[^a-zA-Z0-9\u0B80-\u0BFF\u0D80-\u0DFF]+/g, "_")
         .slice(0, 30);
       const safeGrade = draft.grade.replace(/\s+/g, "_");
-      const filename = `LessonPlan_${safeGrade}_${safeSubject}_${draft.term.replace(
+      const prefix =
+        docView === "notes_of_lesson" ? "NotesOfLesson" : "LessonPlan";
+      const filename = `${prefix}_${safeGrade}_${safeSubject}_${draft.term.replace(
         /\s+/g,
         ""
       )}.pdf`;
@@ -109,7 +116,8 @@ export function LessonPlanPreview({
           jsPDF: {
             unit: "mm",
             format: "a4",
-            orientation: "landscape",
+            orientation:
+              docView === "notes_of_lesson" ? "portrait" : "landscape",
           },
           pagebreak: { mode: ["css", "legacy"] },
         })
@@ -213,11 +221,48 @@ export function LessonPlanPreview({
             ) : (
               <>
                 <Download className="h-4 w-4" />
-                Download PDF
+                {docView === "notes_of_lesson"
+                  ? "Download Notes PDF"
+                  : "Download PDF"}
               </>
             )}
           </button>
         </div>
+      </div>
+
+      {/* Document Format Switcher: Official 5E Lesson Plan vs Daily Notes of Lesson */}
+      <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50/70 p-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setDocView("lesson_plan")}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition cursor-pointer ${fontClass} ${
+              docView === "lesson_plan"
+                ? "bg-blue-700 text-white shadow-sm"
+                : "bg-white text-blue-900 border border-blue-200 hover:bg-blue-100/60"
+            }`}
+          >
+            <ClipboardList className="h-4 w-4 shrink-0" />
+            <span>{labels.notesOfLesson.planTabLabel}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setDocView("notes_of_lesson")}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition cursor-pointer ${fontClass} ${
+              docView === "notes_of_lesson"
+                ? "bg-blue-700 text-white shadow-sm"
+                : "bg-white text-blue-900 border border-blue-200 hover:bg-blue-100/60"
+            }`}
+          >
+            <NotebookPen className="h-4 w-4 shrink-0" />
+            <span>{labels.notesOfLesson.tabLabel}</span>
+          </button>
+        </div>
+        <span className="text-xs font-medium text-blue-900/80 px-2">
+          {docView === "notes_of_lesson"
+            ? "A4 Portrait · Daily Classroom Register Format"
+            : "A4 Landscape · Official NIE 5E 6-Column Format"}
+        </span>
       </div>
 
       {editMode && (
@@ -244,7 +289,358 @@ export function LessonPlanPreview({
         className={`space-y-8 ${fontClass}`}
         style={{ backgroundColor: "#ffffff", color: "#0f172a" }}
       >
-        {(draft.generated_content?.periods || []).map((period, pIdx) => (
+        {docView === "notes_of_lesson" ? (
+          /* ================= DAILY NOTES OF LESSON (பாடக்குறிப்பு / දෛනික පාඩම් සටහන) ================= */
+          <article
+            className="nie-period-sheet rounded-2xl p-5 sm:p-7 shadow-sm"
+            style={{
+              backgroundColor: "#ffffff",
+              border: "1px solid #cbd5e1",
+            }}
+          >
+            {/* Header */}
+            <div
+              style={{
+                borderBottom: "2px solid #1d4ed8",
+                paddingBottom: "10px",
+                marginBottom: "14px",
+                textAlign: "center",
+              }}
+            >
+              <h1
+                style={{
+                  fontSize: "18px",
+                  fontWeight: 800,
+                  color: "#1e3a8a",
+                  margin: 0,
+                }}
+              >
+                {labels.notesOfLesson.documentTitle}
+              </h1>
+              <p
+                style={{
+                  fontSize: "11.5px",
+                  color: "#475569",
+                  margin: "3px 0 0 0",
+                }}
+              >
+                {labels.notesOfLesson.subtitle}
+              </p>
+            </div>
+
+            {/* Metadata Header Block */}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+                gap: "8px 14px",
+                padding: "10px 12px",
+                marginBottom: "14px",
+                backgroundColor: "#f8fafc",
+                border: "1px solid #94a3b8",
+                borderRadius: "6px",
+                fontSize: "12.5px",
+              }}
+            >
+              <div>
+                <span style={{ fontWeight: 700, color: "#334155" }}>
+                  {labels.school}:{" "}
+                </span>
+                <span>{draft.school}</span>
+              </div>
+              <div>
+                <span style={{ fontWeight: 700, color: "#334155" }}>
+                  {labels.teacher}:{" "}
+                </span>
+                <span>{draft.teacher_name}</span>
+              </div>
+              <div>
+                <span style={{ fontWeight: 700, color: "#334155" }}>
+                  {labels.grade}:{" "}
+                </span>
+                <span>{draft.grade}</span>
+              </div>
+              <div>
+                <span style={{ fontWeight: 700, color: "#334155" }}>
+                  {labels.subject}:{" "}
+                </span>
+                <span>{draft.subject}</span>
+              </div>
+              <div>
+                <span style={{ fontWeight: 700, color: "#334155" }}>
+                  {labels.term}:{" "}
+                </span>
+                <span>{labels.terms[draft.term] || draft.term}</span>
+              </div>
+              <div>
+                <span style={{ fontWeight: 700, color: "#334155" }}>
+                  {labels.unitTitle}:{" "}
+                </span>
+                <span>{draft.generated_content?.unit_title}</span>
+              </div>
+            </div>
+
+            {/* Compact Daily Notes of Lesson Register Table */}
+            <div style={{ overflowX: "auto" }}>
+              <table className="nie-table">
+                <thead>
+                  <tr>
+                    <th style={{ width: "13%" }}>
+                      {labels.notesOfLesson.colDatePeriod}
+                    </th>
+                    <th style={{ width: "20%" }}>
+                      {labels.notesOfLesson.colTopicCompetency}
+                    </th>
+                    <th style={{ width: "33%" }}>
+                      {labels.notesOfLesson.colTeachingSummary}
+                    </th>
+                    <th style={{ width: "20%" }}>
+                      {labels.notesOfLesson.colAidsAssessment}
+                    </th>
+                    <th style={{ width: "14%" }}>
+                      {labels.notesOfLesson.colRemarks}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(draft.generated_content?.periods || []).map(
+                    (period, pIdx) => (
+                      <tr key={pIdx}>
+                        {/* Date & Period */}
+                        <td>
+                          <div style={{ fontWeight: 700, color: "#1e3a8a" }}>
+                            {period.date || "—"}
+                          </div>
+                          <div style={{ marginTop: "4px", fontSize: "12px" }}>
+                            {labels.period} {period.period_number} /{" "}
+                            {draft.total_periods}
+                          </div>
+                          <div
+                            style={{
+                              marginTop: "2px",
+                              fontSize: "11px",
+                              color: "#475569",
+                            }}
+                          >
+                            ({period.duration_minutes || draft.minutes_per_period}{" "}
+                            {labels.minutesUnit})
+                          </div>
+                        </td>
+
+                        {/* Topic & Competency Level */}
+                        <td>
+                          <div
+                            style={{
+                              fontWeight: 700,
+                              color: "#0f172a",
+                              marginBottom: "6px",
+                            }}
+                          >
+                            {period.lesson_subtopic}
+                          </div>
+                          <div style={{ fontSize: "11.5px", color: "#334155" }}>
+                            <strong>{labels.colCompetencyLevel}:</strong>{" "}
+                            {period.competency_level}
+                          </div>
+                        </td>
+
+                        {/* Learning Outcomes & Concise Teaching Summary */}
+                        <td>
+                          <div style={{ marginBottom: "6px" }}>
+                            <strong style={{ color: "#1d4ed8" }}>
+                              {labels.colLearningOutcomes}:
+                            </strong>
+                            <ul
+                              style={{
+                                margin: "3px 0 0 0",
+                                paddingLeft: "16px",
+                                listStyleType: "disc",
+                              }}
+                            >
+                              {(period.learning_outcomes || []).map(
+                                (lo, idx) => (
+                                  <li key={idx} style={{ marginBottom: "2px" }}>
+                                    {lo}
+                                  </li>
+                                )
+                              )}
+                            </ul>
+                          </div>
+
+                          <div
+                            style={{
+                              borderTop: "1px dashed #cbd5e1",
+                              paddingTop: "6px",
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: "4px",
+                            }}
+                          >
+                            {FIVE_E_KEYS.map((stepKey) => {
+                              const step =
+                                period.teaching_learning_process?.[stepKey];
+                              if (!step) return null;
+                              return (
+                                <div key={stepKey} style={{ fontSize: "12px" }}>
+                                  <strong style={{ color: "#1e3a8a" }}>
+                                    {labels.fiveE[stepKey]} ({step.time_minutes}{" "}
+                                    {labels.minutesUnit}):
+                                  </strong>{" "}
+                                  {step.teacher_activity}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </td>
+
+                        {/* Teaching Aids, Assessment & Homework */}
+                        <td>
+                          <div style={{ marginBottom: "6px" }}>
+                            <strong style={{ color: "#1d4ed8" }}>
+                              {labels.colTeachingAids}:
+                            </strong>
+                            <ul
+                              style={{
+                                margin: "2px 0 0 0",
+                                paddingLeft: "15px",
+                                listStyleType: "disc",
+                              }}
+                            >
+                              {(period.teaching_aids || []).map((a, i) => (
+                                <li key={i}>{a}</li>
+                              ))}
+                            </ul>
+                          </div>
+
+                          <div
+                            style={{
+                              borderTop: "1px dashed #cbd5e1",
+                              paddingTop: "5px",
+                              marginBottom: "6px",
+                            }}
+                          >
+                            <strong style={{ color: "#1d4ed8" }}>
+                              {labels.colAssessment}:
+                            </strong>
+                            <ul
+                              style={{
+                                margin: "2px 0 0 0",
+                                paddingLeft: "15px",
+                                listStyleType: "disc",
+                              }}
+                            >
+                              {(period.assessment || []).map((a, i) => (
+                                <li key={i}>{a}</li>
+                              ))}
+                            </ul>
+                          </div>
+
+                          {period.homework && (
+                            <div
+                              style={{
+                                borderTop: "1px dashed #cbd5e1",
+                                paddingTop: "5px",
+                                fontSize: "11.5px",
+                              }}
+                            >
+                              <strong style={{ color: "#1e3a8a" }}>
+                                {labels.homework}:
+                              </strong>{" "}
+                              {period.homework}
+                            </div>
+                          )}
+                        </td>
+
+                        {/* Teacher's Self-Evaluation / Remarks */}
+                        <td>
+                          {editMode ? (
+                            <textarea
+                              rows={6}
+                              value={period.remarks || ""}
+                              placeholder={
+                                labels.notesOfLesson.remarksPlaceholder
+                              }
+                              onChange={(e) =>
+                                updatePeriod(pIdx, (p) => ({
+                                  ...p,
+                                  remarks: e.target.value,
+                                }))
+                              }
+                              style={{
+                                width: "100%",
+                                border: "1px solid #94a3b8",
+                                borderRadius: "4px",
+                                padding: "4px",
+                                fontSize: "11.5px",
+                              }}
+                            />
+                          ) : (
+                            <div
+                              style={{
+                                minHeight: "80px",
+                                fontSize: "12px",
+                                color: period.remarks ? "#0f172a" : "#94a3b8",
+                                whiteSpace: "pre-wrap",
+                              }}
+                            >
+                              {period.remarks || ""}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    )
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Official Signature Footer */}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(3, 1fr)",
+                gap: "24px",
+                marginTop: "28px",
+                paddingTop: "10px",
+                fontSize: "11.5px",
+                color: "#334155",
+                textAlign: "center",
+              }}
+            >
+              <div>
+                <div
+                  style={{
+                    borderTop: "1px dotted #475569",
+                    paddingTop: "5px",
+                  }}
+                >
+                  {labels.teacherSignature}
+                </div>
+              </div>
+              <div>
+                <div
+                  style={{
+                    borderTop: "1px dotted #475569",
+                    paddingTop: "5px",
+                  }}
+                >
+                  {labels.sectionalHeadSignature}
+                </div>
+              </div>
+              <div>
+                <div
+                  style={{
+                    borderTop: "1px dotted #475569",
+                    paddingTop: "5px",
+                  }}
+                >
+                  {labels.principalSignature}
+                </div>
+              </div>
+            </div>
+          </article>
+        ) : (
+          (draft.generated_content?.periods || []).map((period, pIdx) => (
           <article
             key={pIdx}
             className="nie-period-sheet rounded-2xl p-5 sm:p-7 shadow-sm"
@@ -815,7 +1211,7 @@ export function LessonPlanPreview({
               </div>
             </div>
           </article>
-        ))}
+        )))}
       </div>
     </div>
   );
