@@ -9,6 +9,7 @@ export interface Profile {
   full_name: string;
   school_name: string;
   default_language: LanguageCode;
+  school_logo_url?: string | null;
   role?: UserRole;
   is_active?: boolean;
   created_at?: string;
@@ -44,11 +45,63 @@ export interface PeriodPlan {
   remarks?: string;
 }
 
+export interface WorksheetMcq {
+  question: string;
+  options: string[];
+  correct_answer: string;
+}
+
+export interface WorksheetStructured {
+  question: string;
+  marks: number;
+  model_answer: string;
+}
+
+export interface WorksheetContent {
+  title: string;
+  instructions: string;
+  total_marks: number;
+  mcqs: WorksheetMcq[];
+  structured_questions: WorksheetStructured[];
+}
+
 export interface GeneratedLessonContent {
   unit_title: string;
   lesson_topic: string;
   general_notes?: string;
   periods: PeriodPlan[];
+  worksheet?: WorksheetContent;
+}
+
+export interface TermSchemeWeek {
+  week_number: number;
+  unit_topic: string;
+  competency: string;
+  competency_level: string;
+  periods: number;
+  teaching_aids: string;
+  remarks?: string;
+}
+
+export interface TermSchemeContent {
+  scheme_title: string;
+  weeks: TermSchemeWeek[];
+}
+
+export interface TermSchemeRecord {
+  id: string;
+  user_id?: string;
+  language: LessonLanguage;
+  school: string;
+  teacher_name: string;
+  grade: string;
+  subject: string;
+  term: SchoolTerm;
+  total_weeks: number;
+  periods_per_week: number;
+  notes?: string | null;
+  generated_content: TermSchemeContent;
+  created_at: string;
 }
 
 export interface LessonPlanRecord {

@@ -1,0 +1,18 @@
+{
+  "name": "Sri Lankan Lesson Plan Studio — பாடத்திட்டம் / පාඩම් සැලැස්ම",
+  "short_name": "SL Lesson Plan",
+  "description": "AI-powered Sri Lankan NIE 5E Lesson Plan, Daily Notes of Lesson, Term Scheme & Worksheet Generator in Tamil, Sinhala, and English.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5f7fb",
+  "theme_color": "#1e3a8a",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

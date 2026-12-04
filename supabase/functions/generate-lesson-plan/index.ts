@@ -14,15 +14,19 @@ const corsHeaders = {
 };
 
 interface GenerateRequest {
+  mode?: "lesson_plan" | "term_scheme" | "worksheet";
   language: "Tamil" | "Sinhala" | "English";
   school: string;
   teacher_name: string;
   grade: string;
   subject: string;
   term: "Term 1" | "Term 2" | "Term 3";
-  minutes_per_period: number;
-  total_periods: number;
-  period_dates: string[];
+  minutes_per_period?: number;
+  total_periods?: number;
+  period_dates?: string[];
+  total_weeks?: number;
+  periods_per_week?: number;
+  lesson_context?: string;
   notes?: string;
   source_file_url?: string; // Either a storage path in textbook-uploads or an external URL
   source_storage_path?: string; // Explicit storage path inside textbook-uploads
@@ -203,7 +207,155 @@ Deno.serve(async (req: Request) => {
     }
 
     const body: GenerateRequest = await req.json();
+    const mode = body.mode || "lesson_plan";
 
+    const geminiEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(
+      geminiApiKey
+    )}`;
+
+    // ---- MODE A: 12-Week Term Scheme of Work (தவணைத் திட்டம் / වාර සටහන) ----
+    if (mode === "term_scheme") {
+      const totalWeeks = Math.max(1, Math.min(20, Number(body.total_weeks) || 12));
+      const periodsPerWeek = Math.max(1, Math.min(20, Number(body.periods_per_week) || 5));
+
+      const termPrompt = `You are a Sri Lankan NIE Curriculum Specialist. Generate an official ${totalWeeks}-week Term Scheme of Work (தவணைத் திட்டம் / වාර සටහන) strictly in ${body.language} (using authentic Sri Lankan Tamil NIE terms if Tamil: பாடசாலை, தரம், தவணை, அலகு, தேர்ச்சி, தேர்ச்சி மட்டம், பாடவேளை).
+Details: School: ${body.school}, Teacher: ${body.teacher_name}, Grade: ${body.grade}, Subject: ${body.subject}, Term: ${body.term}, Total Weeks: ${totalWeeks}, Periods per Week: ${periodsPerWeek}.
+${body.notes ? `Syllabus Notes: ${body.notes}` : ""}
+Return ONLY valid JSON:
+{
+  "scheme_title": "string in ${body.language}",
+  "weeks": [
+    {
+      "week_number": 1,
+      "unit_topic": "string in ${body.language}",
+      "competency": "string in ${body.language}",
+      "competency_level": "string in ${body.language}",
+      "periods": ${periodsPerWeek},
+      "teaching_aids": "string in ${body.language}",
+      "remarks": ""
+    }
+  ]
+}
+Include exactly ${totalWeeks} weeks including revision/term assessment in the final week.`;
+
+      const res = await fetch(geminiEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: termPrompt }] }],
+          generationConfig: { temperature: 0.4, responseMimeType: "application/json" },
+        }),
+      });
+      if (!res.ok) {
+        return new Response(
+          JSON.stringify({ error: `Gemini API failed (${res.status}).` }),
+          { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+      const gJson = await res.json();
+      const raw = (gJson?.candidates?.[0]?.content?.parts?.[0]?.text ?? "")
+        .replace(/^```json\s*/i, "")
+        .replace(/```\s*$/i, "")
+        .trim();
+      const parsed = JSON.parse(raw);
+
+      // Best-effort save to term_schemes table if migration 003 was run
+      const { data: savedScheme } = await supabase
+        .from("term_schemes")
+        .insert({
+          user_id: user.id,
+          language: body.language,
+          school: body.school,
+          teacher_name: body.teacher_name,
+          grade: body.grade,
+          subject: body.subject,
+          term: body.term,
+          total_weeks: totalWeeks,
+          periods_per_week: periodsPerWeek,
+          notes: body.notes || null,
+          generated_content: parsed,
+        })
+        .select()
+        .single();
+
+      return new Response(
+        JSON.stringify({
+          term_scheme: savedScheme || {
+            id: `scheme-${Date.now()}`,
+            user_id: user.id,
+            language: body.language,
+            school: body.school,
+            teacher_name: body.teacher_name,
+            grade: body.grade,
+            subject: body.subject,
+            term: body.term,
+            total_weeks: totalWeeks,
+            periods_per_week: periodsPerWeek,
+            notes: body.notes || null,
+            generated_content: parsed,
+            created_at: new Date().toISOString(),
+          },
+        }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    // ---- MODE B: Student Worksheet & Quiz Generator (பயிற்சித் தாள் / வினாத்தாள்) ----
+    if (mode === "worksheet") {
+      const wsPrompt = `You are a Sri Lankan Master Teacher. Create a classroom-ready Student Assessment Worksheet (பயிற்சித் தாள் / වැඩ පත්‍රිකාව / Worksheet) with a Marking Scheme strictly in ${body.language} (use authentic Sri Lankan Tamil terms if Tamil).
+Details: Grade: ${body.grade}, Subject: ${body.subject}, Term: ${body.term}.
+Lesson Context: ${body.lesson_context || body.notes || body.subject}
+
+Return ONLY valid JSON:
+{
+  "title": "string in ${body.language}",
+  "instructions": "string in ${body.language}",
+  "total_marks": 20,
+  "mcqs": [
+    {
+      "question": "string in ${body.language}",
+      "options": ["opt1", "opt2", "opt3", "opt4"],
+      "correct_answer": "exact matching option text"
+    }
+  ],
+  "structured_questions": [
+    {
+      "question": "string in ${body.language}",
+      "marks": 5,
+      "model_answer": "string in ${body.language}"
+    }
+  ]
+}
+Include 5 MCQs (1 mark each) and 3 structured questions (5 marks each, total 20 marks).`;
+
+      const res = await fetch(geminiEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: wsPrompt }] }],
+          generationConfig: { temperature: 0.4, responseMimeType: "application/json" },
+        }),
+      });
+      if (!res.ok) {
+        return new Response(
+          JSON.stringify({ error: `Gemini API failed (${res.status}).` }),
+          { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+      const gJson = await res.json();
+      const raw = (gJson?.candidates?.[0]?.content?.parts?.[0]?.text ?? "")
+        .replace(/^```json\s*/i, "")
+        .replace(/```\s*$/i, "")
+        .trim();
+      const worksheet = JSON.parse(raw);
+
+      return new Response(JSON.stringify({ worksheet }), {
+        status: 200,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    // ---- MODE C: Default Multi-Period 5E Lesson Plan ----
     // Validate required inputs
     if (
       !body.language ||
@@ -328,10 +480,6 @@ Produce the complete JSON for all ${totalPeriods} periods now.`;
     }
 
     // Call Google Gemini API (gemini-3.5-flash-lite)
-    const geminiEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(
-      geminiApiKey
-    )}`;
-
     const geminiResponse = await fetch(geminiEndpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

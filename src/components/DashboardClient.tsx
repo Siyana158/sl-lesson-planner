@@ -13,6 +13,8 @@ import {
   User as UserIcon,
   ShieldCheck,
   Ban,
+  CalendarRange,
+  Settings,
 } from "lucide-react";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { generateDemoLessonPlan } from "@/lib/demo-generator";
@@ -20,6 +22,8 @@ import { languageCodeToName } from "@/lib/i18n";
 import { LessonPlanForm } from "@/components/LessonPlanForm";
 import { LessonPlanPreview } from "@/components/LessonPlanPreview";
 import { SavedPlansList } from "@/components/SavedPlansList";
+import { TermSchemeGenerator } from "@/components/TermSchemeGenerator";
+import { ProfileSettingsModal } from "@/components/ProfileSettingsModal";
 import type {
   LessonLanguage,
   LessonPlanFormInput,
@@ -39,9 +43,10 @@ export function DashboardClient() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [demoMode, setDemoMode] = useState(!supabaseReady);
 
-  const [activeTab, setActiveTab] = useState<"generator" | "history">(
-    "generator"
-  );
+  const [activeTab, setActiveTab] = useState<
+    "generator" | "term_scheme" | "history"
+  >("generator");
+  const [showProfileModal, setShowProfileModal] = useState(false);
   const [savedPlans, setSavedPlans] = useState<LessonPlanRecord[]>([]);
   const [loadingPlans, setLoadingPlans] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<LessonPlanRecord | null>(
@@ -289,6 +294,38 @@ export function DashboardClient() {
     }
   }
 
+  async function handleSaveProfile(updated: Partial<Profile>) {
+    if (demoMode || !supabaseReady || !userId) {
+      setProfile((prev) => ({
+        id: prev?.id || "demo-teacher",
+        full_name: updated.full_name ?? prev?.full_name ?? "",
+        school_name: updated.school_name ?? prev?.school_name ?? "",
+        default_language:
+          updated.default_language ?? prev?.default_language ?? "ta",
+        school_logo_url:
+          updated.school_logo_url !== undefined
+            ? updated.school_logo_url
+            : prev?.school_logo_url,
+      }));
+      return;
+    }
+
+    const supabase = createClient();
+    const { error: updErr } = await supabase
+      .from("profiles")
+      .update({
+        full_name: updated.full_name,
+        school_name: updated.school_name,
+        default_language: updated.default_language,
+        school_logo_url: updated.school_logo_url,
+      })
+      .eq("id", userId);
+
+    if (updErr) throw new Error(updErr.message);
+
+    setProfile((prev) => (prev ? { ...prev, ...updated } : null));
+  }
+
   async function handleSignOut() {
     if (supabaseReady) {
       const supabase = createClient();
@@ -364,6 +401,21 @@ export function DashboardClient() {
               type="button"
               onClick={() => {
                 setSelectedPlan(null);
+                setActiveTab("term_scheme");
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-semibold transition cursor-pointer ${
+                activeTab === "term_scheme" && !selectedPlan
+                  ? "bg-white text-blue-950 shadow-xs"
+                  : "text-blue-100 hover:text-white"
+              }`}
+            >
+              <CalendarRange className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Term Plan</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedPlan(null);
                 setActiveTab("history");
               }}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-semibold transition cursor-pointer ${
@@ -382,8 +434,17 @@ export function DashboardClient() {
             </button>
           </nav>
 
-          {/* Account / Sign Out */}
+          {/* Account / Profile / Sign Out */}
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowProfileModal(true)}
+              className="inline-flex items-center gap-1 rounded-xl border border-white/20 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-white/10 transition cursor-pointer"
+              title="School Logo & Profile Settings"
+            >
+              <Settings className="h-3.5 w-3.5" />
+              <span className="hidden lg:inline">Logo & Profile</span>
+            </button>
             {demoMode ? (
               <Link
                 href="/login"
@@ -477,6 +538,16 @@ export function DashboardClient() {
             onUpdatePlan={handleUpdatePlan}
             onBack={() => setSelectedPlan(null)}
             saving={savingEdit}
+            schoolLogoUrl={profile?.school_logo_url || null}
+            demoMode={demoMode}
+          />
+        ) : activeTab === "term_scheme" ? (
+          <TermSchemeGenerator
+            defaultSchool={profile?.school_name || ""}
+            defaultTeacher={profile?.full_name || ""}
+            defaultLanguage={defaultLang}
+            schoolLogoUrl={profile?.school_logo_url || null}
+            demoMode={demoMode}
           />
         ) : activeTab === "generator" ? (
           <div className="max-w-4xl mx-auto">
@@ -530,6 +601,14 @@ export function DashboardClient() {
           </div>
         )}
       </main>
+
+      {showProfileModal && (
+        <ProfileSettingsModal
+          profile={profile}
+          onSave={handleSaveProfile}
+          onClose={() => setShowProfileModal(false)}
+        />
+      )}
     </div>
   );
 }

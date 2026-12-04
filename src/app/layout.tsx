@@ -4,7 +4,17 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Sri Lankan Lesson Plan Studio — பாடத்திட்டம் / පාඩම් සැලැස්ම",
   description:
-    "AI-powered multi-period NIE 5E Lesson Plan generator for Sri Lankan school teachers in Tamil, Sinhala, and English with official PDF export.",
+    "AI-powered multi-period NIE 5E Lesson Plan, Daily Notes of Lesson, Term Scheme & Worksheet generator for Sri Lankan school teachers in Tamil, Sinhala, and English.",
+  manifest: "/manifest.json",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "SL Lesson Plan",
+  },
+  icons: {
+    icon: "/icon.svg",
+    apple: "/icon.svg",
+  },
 };
 
 export const viewport: Viewport = {

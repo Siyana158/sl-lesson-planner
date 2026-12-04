@@ -12,12 +12,25 @@ import {
   CheckCircle2,
   ClipboardList,
   NotebookPen,
+  FileText,
+  Share2,
+  FileQuestion,
+  Sparkles,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { getLanguageFontClass, NIE_LABELS } from "@/lib/i18n";
+import {
+  buildDemoWorksheet,
+  downloadAsWordDocument,
+  shareLessonPlanViaWhatsApp,
+} from "@/lib/export-helpers";
+import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import type {
   LessonPlanRecord,
   PeriodPlan,
   TeachingLearningProcess,
+  WorksheetContent,
 } from "@/types/lesson-plan";
 
 interface LessonPlanPreviewProps {
@@ -25,6 +38,8 @@ interface LessonPlanPreviewProps {
   onUpdatePlan: (updated: LessonPlanRecord) => Promise<void>;
   onBack: () => void;
   saving?: boolean;
+  schoolLogoUrl?: string | null;
+  demoMode?: boolean;
 }
 
 const FIVE_E_KEYS: Array<keyof TeachingLearningProcess> = [
@@ -40,15 +55,20 @@ export function LessonPlanPreview({
   onUpdatePlan,
   onBack,
   saving = false,
+  schoolLogoUrl = null,
+  demoMode = false,
 }: LessonPlanPreviewProps) {
   const exportRef = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<LessonPlanRecord>(plan);
-  const [docView, setDocView] = useState<"lesson_plan" | "notes_of_lesson">(
-    "lesson_plan"
-  );
+  const [docView, setDocView] = useState<
+    "lesson_plan" | "notes_of_lesson" | "worksheet"
+  >("lesson_plan");
   const [editMode, setEditMode] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [generatingWorksheet, setGeneratingWorksheet] = useState(false);
+  const [showMarkingScheme, setShowMarkingScheme] = useState(true);
+  const [worksheetError, setWorksheetError] = useState<string | null>(null);
 
   const labels = NIE_LABELS[draft.language] || NIE_LABELS.English;
   const fontClass = getLanguageFontClass(draft.language);
@@ -96,7 +116,11 @@ export function LessonPlanPreview({
         .slice(0, 30);
       const safeGrade = draft.grade.replace(/\s+/g, "_");
       const prefix =
-        docView === "notes_of_lesson" ? "NotesOfLesson" : "LessonPlan";
+        docView === "notes_of_lesson"
+          ? "NotesOfLesson"
+          : docView === "worksheet"
+          ? "Worksheet"
+          : "LessonPlan";
       const filename = `${prefix}_${safeGrade}_${safeSubject}_${draft.term.replace(
         /\s+/g,
         ""
@@ -117,7 +141,7 @@ export function LessonPlanPreview({
             unit: "mm",
             format: "a4",
             orientation:
-              docView === "notes_of_lesson" ? "portrait" : "landscape",
+              docView === "lesson_plan" ? "landscape" : "portrait",
           },
           pagebreak: { mode: ["css", "legacy"] },
         })
@@ -129,6 +153,82 @@ export function LessonPlanPreview({
       window.print();
     } finally {
       setDownloadingPdf(false);
+    }
+  }
+
+  function handleDownloadWord() {
+    if (!exportRef.current) return;
+    const safeSubject = draft.subject
+      .replace(/[^a-zA-Z0-9\u0B80-\u0BFF\u0D80-\u0DFF]+/g, "_")
+      .slice(0, 30);
+    const safeGrade = draft.grade.replace(/\s+/g, "_");
+    const prefix =
+      docView === "notes_of_lesson"
+        ? "NotesOfLesson"
+        : docView === "worksheet"
+        ? "Worksheet"
+        : "LessonPlan";
+    downloadAsWordDocument(
+      exportRef.current,
+      `${prefix}_${safeGrade}_${safeSubject}`,
+      docView === "lesson_plan" ? "landscape" : "portrait"
+    );
+  }
+
+  async function handleGenerateWorksheet() {
+    setWorksheetError(null);
+    setGeneratingWorksheet(true);
+    try {
+      let ws: WorksheetContent;
+      if (demoMode || !isSupabaseConfigured()) {
+        await new Promise((r) => setTimeout(r, 500));
+        ws = buildDemoWorksheet(draft);
+      } else {
+        const supabase = createClient();
+        const contextSummary = (draft.generated_content?.periods || [])
+          .map(
+            (p) =>
+              `Subtopic: ${p.lesson_subtopic}; Competency: ${p.competency}; Outcomes: ${(p.learning_outcomes || []).join("; ")}`
+          )
+          .join("\n");
+
+        const { data, error: fnErr } = await supabase.functions.invoke(
+          "generate-lesson-plan",
+          {
+            body: {
+              mode: "worksheet",
+              language: draft.language,
+              school: draft.school,
+              teacher_name: draft.teacher_name,
+              grade: draft.grade,
+              subject: draft.subject,
+              term: draft.term,
+              lesson_context: contextSummary,
+              notes: draft.notes || undefined,
+            },
+          }
+        );
+
+        if (fnErr) throw new Error(fnErr.message);
+        if (data?.error) throw new Error(data.error);
+        ws = data.worksheet as WorksheetContent;
+      }
+
+      const updated: LessonPlanRecord = {
+        ...draft,
+        generated_content: {
+          ...draft.generated_content,
+          worksheet: ws,
+        },
+      };
+      setDraft(updated);
+      await onUpdatePlan(updated);
+    } catch (err) {
+      setWorksheetError(
+        err instanceof Error ? err.message : "Could not generate worksheet."
+      );
+    } finally {
+      setGeneratingWorksheet(false);
     }
   }
 
@@ -200,6 +300,33 @@ export function LessonPlanPreview({
 
           <button
             type="button"
+            onClick={() =>
+              shareLessonPlanViaWhatsApp(
+                draft,
+                docView === "notes_of_lesson"
+                  ? labels.notesOfLesson.documentTitle
+                  : labels.documentTitle
+              )
+            }
+            className="inline-flex items-center gap-1.5 rounded-xl bg-green-600 px-3 py-2 text-sm font-semibold text-white hover:bg-green-700 transition cursor-pointer"
+            title="Share via WhatsApp"
+          >
+            <Share2 className="h-4 w-4" />
+            <span className="hidden md:inline">WhatsApp</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDownloadWord}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900 hover:bg-blue-100 transition cursor-pointer"
+            title="Download Microsoft Word (.doc)"
+          >
+            <FileText className="h-4 w-4" />
+            <span className="hidden sm:inline">Word</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handlePrint}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition cursor-pointer"
           >
@@ -223,6 +350,8 @@ export function LessonPlanPreview({
                 <Download className="h-4 w-4" />
                 {docView === "notes_of_lesson"
                   ? "Download Notes PDF"
+                  : docView === "worksheet"
+                  ? "Download Worksheet PDF"
                   : "Download PDF"}
               </>
             )}
@@ -230,7 +359,7 @@ export function LessonPlanPreview({
         </div>
       </div>
 
-      {/* Document Format Switcher: Official 5E Lesson Plan vs Daily Notes of Lesson */}
+      {/* Document Format Switcher: 5E Lesson Plan | Daily Notes of Lesson | Student Worksheet */}
       <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50/70 p-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -257,11 +386,31 @@ export function LessonPlanPreview({
             <NotebookPen className="h-4 w-4 shrink-0" />
             <span>{labels.notesOfLesson.tabLabel}</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setDocView("worksheet")}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition cursor-pointer ${fontClass} ${
+              docView === "worksheet"
+                ? "bg-blue-700 text-white shadow-sm"
+                : "bg-white text-blue-900 border border-blue-200 hover:bg-blue-100/60"
+            }`}
+          >
+            <FileQuestion className="h-4 w-4 shrink-0" />
+            <span>
+              {draft.language === "Tamil"
+                ? "பயிற்சித் தாள் (Worksheet)"
+                : draft.language === "Sinhala"
+                ? "වැඩ පත්‍රිකාව (Worksheet)"
+                : "Student Worksheet"}
+            </span>
+          </button>
         </div>
         <span className="text-xs font-medium text-blue-900/80 px-2">
           {docView === "notes_of_lesson"
-            ? "A4 Portrait · Daily Classroom Register Format"
-            : "A4 Landscape · Official NIE 5E 6-Column Format"}
+            ? "A4 Portrait · Daily Classroom Register"
+            : docView === "worksheet"
+            ? "A4 Portrait · Student Quiz & Marking Scheme"
+            : "A4 Landscape · Official NIE 5E Format"}
         </span>
       </div>
 
@@ -289,7 +438,310 @@ export function LessonPlanPreview({
         className={`space-y-8 ${fontClass}`}
         style={{ backgroundColor: "#ffffff", color: "#0f172a" }}
       >
-        {docView === "notes_of_lesson" ? (
+        {docView === "worksheet" ? (
+          /* ================= STUDENT WORKSHEET & QUIZ GENERATOR ================= */
+          <article
+            className="nie-period-sheet rounded-2xl p-5 sm:p-7 shadow-sm"
+            style={{ backgroundColor: "#ffffff", border: "1px solid #cbd5e1" }}
+          >
+            {!draft.generated_content?.worksheet ? (
+              <div className="no-print py-12 text-center space-y-4">
+                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-700">
+                  <FileQuestion className="h-7 w-7" />
+                </div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  {draft.language === "Tamil"
+                    ? "மாணவர் பயிற்சித் தாள் & விடைத்தாள் உருவாக்குக"
+                    : draft.language === "Sinhala"
+                    ? "ශිෂ්‍ය වැඩ පත්‍රිකාව සහ ලකුණු සම්මුතිය සාදන්න"
+                    : "Generate Student Assessment Worksheet & Marking Scheme"}
+                </h2>
+                <p className="text-sm text-slate-600 max-w-md mx-auto">
+                  Creates 5 MCQs + 3 Structured Questions + Full Marking Scheme
+                  grounded directly in this lesson plan.
+                </p>
+                {worksheetError && (
+                  <p className="text-xs font-semibold text-red-600">
+                    {worksheetError}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  disabled={generatingWorksheet}
+                  onClick={handleGenerateWorksheet}
+                  className="inline-flex items-center gap-2 rounded-2xl bg-blue-700 px-6 py-3 text-sm font-bold text-white shadow-md hover:bg-blue-800 disabled:opacity-60 cursor-pointer"
+                >
+                  {generatingWorksheet ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Generating Worksheet...
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-4 w-4 text-amber-300" />
+                      Generate AI Worksheet
+                    </>
+                  )}
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="no-print flex flex-wrap items-center justify-between gap-2 mb-4 pb-3 border-b border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setShowMarkingScheme((s) => !s)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-900 hover:bg-blue-100 cursor-pointer"
+                  >
+                    {showMarkingScheme ? (
+                      <>
+                        <EyeOff className="h-3.5 w-3.5" />
+                        Hide Marking Scheme (For Student Printout)
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="h-3.5 w-3.5" />
+                        Show Marking Scheme (Teacher Copy)
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={generatingWorksheet}
+                    onClick={handleGenerateWorksheet}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-blue-700" />
+                    Regenerate Worksheet
+                  </button>
+                </div>
+
+                {/* Official Worksheet Header */}
+                <div
+                  style={{
+                    borderBottom: "2px solid #1d4ed8",
+                    paddingBottom: "10px",
+                    marginBottom: "14px",
+                    textAlign: "center",
+                  }}
+                >
+                  {schoolLogoUrl && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={schoolLogoUrl}
+                      alt="School crest"
+                      style={{
+                        height: "52px",
+                        width: "auto",
+                        margin: "0 auto 6px auto",
+                        objectFit: "contain",
+                      }}
+                    />
+                  )}
+                  <div
+                    style={{
+                      fontSize: "14px",
+                      fontWeight: 700,
+                      color: "#334155",
+                    }}
+                  >
+                    {draft.school}
+                  </div>
+                  <h1
+                    style={{
+                      fontSize: "17px",
+                      fontWeight: 800,
+                      color: "#1e3a8a",
+                      margin: "2px 0",
+                    }}
+                  >
+                    {draft.generated_content.worksheet.title}
+                  </h1>
+                  <p
+                    style={{
+                      fontSize: "12px",
+                      color: "#475569",
+                      margin: 0,
+                    }}
+                  >
+                    {draft.grade} · {draft.subject} ·{" "}
+                    {labels.terms[draft.term]} · Total Marks:{" "}
+                    {draft.generated_content.worksheet.total_marks}
+                  </p>
+                </div>
+
+                {/* Student Name / Date Strip */}
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "2fr 1fr",
+                    gap: "12px",
+                    padding: "8px 12px",
+                    marginBottom: "12px",
+                    border: "1px solid #94a3b8",
+                    borderRadius: "6px",
+                    fontSize: "12.5px",
+                  }}
+                >
+                  <div>
+                    <strong>
+                      {draft.language === "Tamil"
+                        ? "மாணவர் பெயர்:"
+                        : draft.language === "Sinhala"
+                        ? "ශිෂ්‍යයාගේ නම:"
+                        : "Student Name:"}
+                    </strong>{" "}
+                    ______________________________________
+                  </div>
+                  <div>
+                    <strong>{labels.date}:</strong> ___________________
+                  </div>
+                </div>
+
+                <p
+                  style={{
+                    fontSize: "12.5px",
+                    fontStyle: "italic",
+                    color: "#334155",
+                    marginBottom: "14px",
+                  }}
+                >
+                  {draft.generated_content.worksheet.instructions}
+                </p>
+
+                {/* Part I: MCQs */}
+                <h2
+                  style={{
+                    fontSize: "14px",
+                    fontWeight: 800,
+                    color: "#1e3a8a",
+                    marginBottom: "8px",
+                  }}
+                >
+                  {draft.language === "Tamil"
+                    ? "பகுதி I — பல்தேர்வு வினாக்கள்"
+                    : draft.language === "Sinhala"
+                    ? "I කොටස — බහුවරණ ප්‍රශ්න"
+                    : "Part I — Multiple Choice Questions"}
+                </h2>
+                <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginBottom: "18px" }}>
+                  {(draft.generated_content.worksheet.mcqs || []).map(
+                    (mcq, idx) => (
+                      <div key={idx} style={{ fontSize: "13px" }}>
+                        <div style={{ fontWeight: 600 }}>
+                          {idx + 1}. {mcq.question}
+                        </div>
+                        <div
+                          style={{
+                            display: "grid",
+                            gridTemplateColumns: "repeat(2, 1fr)",
+                            gap: "4px 16px",
+                            paddingLeft: "18px",
+                            marginTop: "4px",
+                          }}
+                        >
+                          {(mcq.options || []).map((opt, oIdx) => (
+                            <div key={oIdx}>
+                              ({String.fromCharCode(65 + oIdx)}) {opt}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )
+                  )}
+                </div>
+
+                {/* Part II: Structured Questions */}
+                <h2
+                  style={{
+                    fontSize: "14px",
+                    fontWeight: 800,
+                    color: "#1e3a8a",
+                    marginBottom: "8px",
+                  }}
+                >
+                  {draft.language === "Tamil"
+                    ? "பகுதி II — கட்டமைப்பு வினாக்கள்"
+                    : draft.language === "Sinhala"
+                    ? "II කොටස — ව්‍යුහගත ප්‍රශ්න"
+                    : "Part II — Structured Questions"}
+                </h2>
+                <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+                  {(
+                    draft.generated_content.worksheet.structured_questions || []
+                  ).map((sq, idx) => (
+                    <div key={idx} style={{ fontSize: "13px" }}>
+                      <div style={{ fontWeight: 600 }}>
+                        {idx + 1}. {sq.question}{" "}
+                        <span style={{ color: "#475569", fontWeight: 500 }}>
+                          ({sq.marks} marks)
+                        </span>
+                      </div>
+                      <div
+                        style={{
+                          marginTop: "8px",
+                          borderBottom: "1px dotted #94a3b8",
+                          height: "20px",
+                        }}
+                      />
+                      <div
+                        style={{
+                          marginTop: "8px",
+                          borderBottom: "1px dotted #94a3b8",
+                          height: "20px",
+                        }}
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                {/* Teacher's Marking Scheme (Toggleable) */}
+                {showMarkingScheme && (
+                  <div
+                    style={{
+                      marginTop: "24px",
+                      padding: "12px",
+                      backgroundColor: "#eff6ff",
+                      border: "1px solid #93c5fd",
+                      borderRadius: "6px",
+                      fontSize: "12.5px",
+                    }}
+                  >
+                    <h3
+                      style={{
+                        fontSize: "13.5px",
+                        fontWeight: 800,
+                        color: "#1e3a8a",
+                        margin: "0 0 8px 0",
+                      }}
+                    >
+                      {draft.language === "Tamil"
+                        ? "ஆசிரியர் விடைத்தாள் (Marking Scheme)"
+                        : draft.language === "Sinhala"
+                        ? "ගුරු ලකුණු සම්මුතිය (Marking Scheme)"
+                        : "Teacher's Marking Scheme"}
+                    </h3>
+                    <div style={{ marginBottom: "8px" }}>
+                      <strong>Part I:</strong>{" "}
+                      {(draft.generated_content.worksheet.mcqs || [])
+                        .map((m, i) => `${i + 1}. ${m.correct_answer}`)
+                        .join("  |  ")}
+                    </div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                      {(
+                        draft.generated_content.worksheet
+                          .structured_questions || []
+                      ).map((sq, i) => (
+                        <div key={i}>
+                          <strong>Q{i + 1}:</strong> {sq.model_answer}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </article>
+        ) : docView === "notes_of_lesson" ? (
           /* ================= DAILY NOTES OF LESSON (பாடக்குறிப்பு / දෛනික පාඩම් සටහන) ================= */
           <article
             className="nie-period-sheet rounded-2xl p-5 sm:p-7 shadow-sm"
@@ -315,6 +767,20 @@ export function LessonPlanPreview({
                   margin: 0,
                 }}
               >
+                {schoolLogoUrl && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={schoolLogoUrl}
+                    alt="School crest"
+                    style={{
+                      height: "48px",
+                      width: "auto",
+                      margin: "0 auto 6px auto",
+                      display: "block",
+                      objectFit: "contain",
+                    }}
+                  />
+                )}
                 {labels.notesOfLesson.documentTitle}
               </h1>
               <p
@@ -670,6 +1136,20 @@ export function LessonPlanPreview({
                   margin: 0,
                 }}
               >
+                {schoolLogoUrl && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={schoolLogoUrl}
+                    alt="School crest"
+                    style={{
+                      height: "48px",
+                      width: "auto",
+                      margin: "0 auto 6px auto",
+                      display: "block",
+                      objectFit: "contain",
+                    }}
+                  />
+                )}
                 {labels.documentTitle}
               </h1>
               <p
