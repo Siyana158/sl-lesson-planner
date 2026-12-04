@@ -11,6 +11,8 @@ import {
   LogIn,
   Info,
   User as UserIcon,
+  ShieldCheck,
+  Ban,
 } from "lucide-react";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { generateDemoLessonPlan } from "@/lib/demo-generator";
@@ -392,6 +394,16 @@ export function DashboardClient() {
               </Link>
             ) : (
               <>
+                {profile?.role === "admin" && (
+                  <Link
+                    href="/admin"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-bold text-blue-950 hover:bg-amber-300 transition"
+                    title="Admin User Management"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    <span>Admin</span>
+                  </Link>
+                )}
                 <div className="hidden md:flex items-center gap-1.5 text-xs text-blue-100/90 max-w-[160px] truncate">
                   <UserIcon className="h-3.5 w-3.5 shrink-0" />
                   <span className="truncate">
@@ -438,7 +450,28 @@ export function DashboardClient() {
           </div>
         )}
 
-        {selectedPlan ? (
+        {!demoMode && profile?.is_active === false ? (
+          <div className="mx-auto max-w-lg rounded-2xl border border-red-200 bg-white p-8 text-center shadow-sm">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-red-50 text-red-600 mb-4">
+              <Ban className="h-6 w-6" />
+            </div>
+            <h2 className="text-xl font-bold text-slate-900">
+              Account Suspended
+            </h2>
+            <p className="mt-2 text-sm text-slate-600">
+              Your teacher account has been temporarily deactivated by the
+              administrator. Please contact the system admin to restore access.
+            </p>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="mt-5 inline-flex items-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 cursor-pointer"
+            >
+              <LogOut className="h-4 w-4" />
+              Sign Out
+            </button>
+          </div>
+        ) : selectedPlan ? (
           <LessonPlanPreview
             plan={selectedPlan}
             onUpdatePlan={handleUpdatePlan}

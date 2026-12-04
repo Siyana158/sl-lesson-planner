@@ -1,12 +1,16 @@
 export type LessonLanguage = "Tamil" | "Sinhala" | "English";
 export type LanguageCode = "ta" | "si" | "en";
 export type SchoolTerm = "Term 1" | "Term 2" | "Term 3";
+export type UserRole = "teacher" | "admin";
 
 export interface Profile {
   id: string;
+  email?: string;
   full_name: string;
   school_name: string;
   default_language: LanguageCode;
+  role?: UserRole;
+  is_active?: boolean;
   created_at?: string;
   updated_at?: string;
 }
