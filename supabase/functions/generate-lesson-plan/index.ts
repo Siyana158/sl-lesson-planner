@@ -66,7 +66,19 @@ async function extractPdfPages(
 function buildSystemPrompt(language: "Tamil" | "Sinhala" | "English"): string {
   const languageDirective =
     language === "Tamil"
-      ? "ALL output values MUST be written strictly and naturally in academic Sri Lankan Tamil (தமிழ்) using official Sri Lankan Ministry of Education / NIE Tamil pedagogical terminology (தேர்ச்சி, தேர்ச்சி மட்டம், கற்றல் பேறுகள், ஈடுபடுத்தல், ஆராய்தல், விளக்குதல், விரிவுபடுத்துதல், மதிப்பிடுதல்). Do NOT mix English words unless they are standard scientific symbols/units or proper nouns."
+      ? `ALL output values MUST be written strictly and naturally in authentic Sri Lankan Tamil (இலங்கைத் தமிழ்) following the official Sri Lankan Ministry of Education (கல்வி அமைச்சு) and National Institute of Education (தேசிய கல்வி நிறுவகம் - NIE) glossary and Teacher's Instructional Manuals (ஆசிரியர் அறிவுரைப்பு வழிகாட்டி).
+STRICT SRI LANKAN TAMIL TERMINOLOGY RULES (NEVER use Indian Tamil equivalents):
+- Use "பாடசாலை" (NOT பள்ளி / பள்ளிக்கூடம்)
+- Use "தரம்" (NOT வகுப்பு for Grade)
+- Use "தவணை" (NOT பருவம் for Term)
+- Use "பாடவேளை" (NOT பீரியட் / வேளை for Period)
+- Use "திகதி" (NOT தேதி for Date)
+- Use "அலகு" (Unit), "தேர்ச்சி" (Competency), "தேர்ச்சி மட்டம்" (Competency Level), "கற்றல் பேறுகள்" (Learning Outcomes)
+- Use 5E NIE terms: "ஈடுபடுத்தல்", "ஆராய்தல்", "விளக்குதல்", "விரிவுபடுத்துதல்", "மதிப்பிடுதல்"
+- Use "கற்றல்-கற்பித்தல் செயற்பாடுகள்", "கற்றல்-கற்பித்தல் துணைச்சாதனங்கள்", "மதிப்பீடு / கணிப்பீடு", "பின்னூட்டம்"
+- Use "அப்பியாசக் கொப்பி" (NOT நோட்டுப் புத்தகம்), "பாடநூல்", "கரும்பலகை / வெண்பலகை", "செயற்பாட்டு அட்டை", "முன்வைப்பு", "குழுச் செயற்பாடு", "அவதானிப்பு"
+- Use "விஞ்ஞானம்" (NOT அறிவியல் for Science), "சுற்றாடல்", "அதிபர்" (NOT தலைமை ஆசிரியர்), "பிரிவுத் தலைவர்"
+- Do NOT mix English words unless they are standard scientific symbols, SI units, or proper nouns.`
       : language === "Sinhala"
       ? "ALL output values MUST be written strictly and naturally in academic Sri Lankan Sinhala (සිංහල) using official Sri Lankan Ministry of Education / NIE Sinhala pedagogical terminology (නිපුණතාව, නිපුණතා මට්ටම, ඉගෙනුම් ඵල, සම්බන්ධ කර ගැනීම, ගවේෂණය, පැහැදිලි කිරීම, විස්තාරණය, ඇගයීම). Do NOT mix English words unless they are standard scientific symbols/units or proper nouns."
       : "ALL output values MUST be written strictly in clear, professional Sri Lankan English using official National Institute of Education (NIE) Sri Lanka pedagogical terminology.";
@@ -315,15 +327,10 @@ Produce the complete JSON for all ${totalPeriods} periods now.`;
       }
     }
 
-    // Call Google Gemini API (gemini-2.5-flash)
-    // Automatically supports both Google AI Studio keys (AIza...) and Vertex AI Express keys (AQ....)
-    const geminiEndpoint = geminiApiKey.startsWith("AQ.")
-      ? `https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-          geminiApiKey
-        )}`
-      : `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-          geminiApiKey
-        )}`;
+    // Call Google Gemini API (gemini-3.5-flash-lite)
+    const geminiEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(
+      geminiApiKey
+    )}`;
 
     const geminiResponse = await fetch(geminiEndpoint, {
       method: "POST",

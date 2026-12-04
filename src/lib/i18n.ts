@@ -39,7 +39,7 @@ export interface NieDocumentLabels {
 
 export const NIE_LABELS: Record<LessonLanguage, NieDocumentLabels> = {
   Tamil: {
-    documentTitle: "பாடத்திட்டம் (Lesson Plan)",
+    documentTitle: "பாடத்திட்டம்",
     subtitle: "இலங்கைப் பாடசாலைகள் — தேசிய கல்வி நிறுவக (NIE) 5E பாடத்திட்ட வடிவம்",
     school: "பாடசாலை",
     teacher: "ஆசிரியர் பெயர்",
@@ -58,7 +58,7 @@ export const NIE_LABELS: Record<LessonLanguage, NieDocumentLabels> = {
     colLearningOutcomes: "கற்றல் பேறுகள்",
     colTeachingLearningProcess: "கற்றல்-கற்பித்தல் செயற்பாடுகள் (5E)",
     colTeachingAids: "கற்றல்-கற்பித்தல் துணைச்சாதனங்கள்",
-    colAssessment: "மதிப்பீடு",
+    colAssessment: "மதிப்பீடு / கணிப்பீடு",
     teacherActivity: "ஆசிரியர் செயற்பாடு",
     studentActivity: "மாணவர் செயற்பாடு",
     homework: "தொடர் செயற்பாடு / வீட்டு வேலை",
@@ -66,16 +66,16 @@ export const NIE_LABELS: Record<LessonLanguage, NieDocumentLabels> = {
     sectionalHeadSignature: "பிரிவுத் தலைவர் கையொப்பம்",
     principalSignature: "அதிபர் கையொப்பம்",
     fiveE: {
-      engagement: "1. ஈடுபடுத்தல் (Engagement)",
-      exploration: "2. ஆராய்தல் (Exploration)",
-      explanation: "3. விளக்குதல் (Explanation)",
-      elaboration: "4. விரிவுபடுத்துதல் (Elaboration)",
-      evaluation: "5. மதிப்பிடுதல் (Evaluation)",
+      engagement: "1. ஈடுபடுத்தல்",
+      exploration: "2. ஆராய்தல்",
+      explanation: "3. விளக்குதல்",
+      elaboration: "4. விரிவுபடுத்துதல்",
+      evaluation: "5. மதிப்பிடுதல்",
     },
     terms: {
-      "Term 1": "முதலாம் தவணை (Term 1)",
-      "Term 2": "இரண்டாம் தவணை (Term 2)",
-      "Term 3": "மூன்றாம் தவணை (Term 3)",
+      "Term 1": "முதலாம் தவணை",
+      "Term 2": "இரண்டாம் தவணை",
+      "Term 3": "மூன்றாம் தவணை",
     },
   },
   Sinhala: {
