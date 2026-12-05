@@ -1,8 +1,11 @@
 export type SchoolCalendarType =
   | "Muslim Schools"
-  | "Sinhala & Tamil Schools";
+  | "Sinhala & Tamil Schools"
+  | string;
 
-export interface SchoolCalendarConfig {
+export interface SchoolCalendarEntry {
+  id: string;
+  year: number;
   type: SchoolCalendarType;
   labelTa: string;
   labelSi: string;
@@ -11,11 +14,10 @@ export interface SchoolCalendarConfig {
   days: [number, number, number];
 }
 
-export const SCHOOL_CALENDARS_2027: Record<
-  SchoolCalendarType,
-  SchoolCalendarConfig
-> = {
-  "Sinhala & Tamil Schools": {
+export const DEFAULT_SCHOOL_CALENDARS: SchoolCalendarEntry[] = [
+  {
+    id: "2027-st",
+    year: 2027,
     type: "Sinhala & Tamil Schools",
     labelTa: "சிங்கள, தமிழ் மொழிமூலப் பாடசாலைகள் – 2027",
     labelSi: "සිංහල හා දෙමළ පාසල් – 2027",
@@ -23,7 +25,9 @@ export const SCHOOL_CALENDARS_2027: Record<
     starts: ["2027-01-04", "2027-04-26", "2027-08-30"],
     days: [64, 66, 67],
   },
-  "Muslim Schools": {
+  {
+    id: "2027-muslim",
+    year: 2027,
     type: "Muslim Schools",
     labelTa: "முஸ்லிம் பாடசாலைகள் – 2027",
     labelSi: "මුස්ලිම් පාසල් – 2027",
@@ -31,7 +35,27 @@ export const SCHOOL_CALENDARS_2027: Record<
     starts: ["2027-01-04", "2027-05-03", "2027-08-30"],
     days: [51, 79, 67],
   },
-};
+  {
+    id: "2026-st",
+    year: 2026,
+    type: "Sinhala & Tamil Schools",
+    labelTa: "சிங்கள, தமிழ் மொழிமூலப் பாடசாலைகள் – 2026",
+    labelSi: "සිංහල හා දෙමළ පාසල් – 2026",
+    labelEn: "Sinhala & Tamil Schools – 2026",
+    starts: ["2026-01-05", "2026-04-27", "2026-08-31"],
+    days: [65, 65, 67],
+  },
+  {
+    id: "2026-muslim",
+    year: 2026,
+    type: "Muslim Schools",
+    labelTa: "முஸ்லிம் பாடசாலைகள் – 2026",
+    labelSi: "මුස්ලිම් පාසල් – 2026",
+    labelEn: "Muslim Schools – 2026",
+    starts: ["2026-01-05", "2026-05-04", "2026-08-31"],
+    days: [52, 78, 67],
+  },
+];
 
 export function splitPeriodsAcrossTerms(
   annualPeriods: number,
@@ -44,7 +68,9 @@ export function splitPeriodsAcrossTerms(
   return [t1, t2, t3];
 }
 
-export function daysToWeeks(days: [number, number, number]): [number, number, number] {
+export function daysToWeeks(
+  days: [number, number, number]
+): [number, number, number] {
   return [
     Math.max(1, Math.round(days[0] / 5)),
     Math.max(1, Math.round(days[1] / 5)),

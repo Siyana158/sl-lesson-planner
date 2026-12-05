@@ -20,6 +20,10 @@ import {
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { generateDemoLessonPlan } from "@/lib/demo-generator";
 import { languageCodeToName } from "@/lib/i18n";
+import {
+  DEFAULT_SCHOOL_CALENDARS,
+  type SchoolCalendarEntry,
+} from "@/lib/calendars";
 import { LessonPlanForm } from "@/components/LessonPlanForm";
 import { LessonPlanPreview } from "@/components/LessonPlanPreview";
 import { SavedPlansList } from "@/components/SavedPlansList";
@@ -55,6 +59,9 @@ export function DashboardClient() {
     template_price_lkr: 500,
     full_price_lkr: 1000,
   });
+  const [schoolCalendars, setSchoolCalendars] = useState<SchoolCalendarEntry[]>(
+    DEFAULT_SCHOOL_CALENDARS
+  );
   const [savedPlans, setSavedPlans] = useState<LessonPlanRecord[]>([]);
   const [loadingPlans, setLoadingPlans] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<LessonPlanRecord | null>(
@@ -139,14 +146,18 @@ export function DashboardClient() {
         setProfile(prof as Profile);
       }
 
-      // Load global download approval gate settings (if migration 004 was run)
-      const { data: gateRow } = await supabase
+      // Load global download approval gate & multi-year school calendars
+      const { data: settingsRows } = await supabase
         .from("app_settings")
-        .select("value")
-        .eq("key", "download_gate")
-        .single();
-      if (gateRow?.value && active) {
-        setDownloadGate(gateRow.value as DownloadGateSettings);
+        .select("key, value")
+        .in("key", ["download_gate", "school_calendars"]);
+      if (settingsRows && active) {
+        const gate = settingsRows.find((r) => r.key === "download_gate");
+        if (gate?.value) setDownloadGate(gate.value as DownloadGateSettings);
+        const cals = settingsRows.find((r) => r.key === "school_calendars");
+        if (Array.isArray(cals?.value) && cals.value.length > 0) {
+          setSchoolCalendars(cals.value as SchoolCalendarEntry[]);
+        }
       }
 
       await loadPlansFromSupabase();
@@ -588,6 +599,7 @@ export function DashboardClient() {
             demoMode={demoMode}
             isAdmin={profile?.role === "admin"}
             downloadGate={downloadGate}
+            calendars={schoolCalendars}
           />
         ) : activeTab === "term_scheme" ? (
           <TermSchemeGenerator

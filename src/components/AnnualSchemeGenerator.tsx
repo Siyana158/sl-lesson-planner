@@ -25,9 +25,9 @@ import {
   getLanguageFontClass,
 } from "@/lib/i18n";
 import {
-  SCHOOL_CALENDARS_2027,
+  DEFAULT_SCHOOL_CALENDARS,
   splitPeriodsAcrossTerms,
-  type SchoolCalendarType,
+  type SchoolCalendarEntry,
 } from "@/lib/calendars";
 import { downloadAsWordDocument } from "@/lib/export-helpers";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
@@ -47,6 +47,7 @@ interface AnnualSchemeGeneratorProps {
   demoMode: boolean;
   isAdmin: boolean;
   downloadGate: DownloadGateSettings;
+  calendars?: SchoolCalendarEntry[];
 }
 
 export function AnnualSchemeGenerator({
@@ -57,20 +58,40 @@ export function AnnualSchemeGenerator({
   demoMode,
   isAdmin,
   downloadGate,
+  calendars = DEFAULT_SCHOOL_CALENDARS,
 }: AnnualSchemeGeneratorProps) {
   const exportRef = useRef<HTMLDivElement>(null);
+  const activeCalendars =
+    calendars && calendars.length > 0 ? calendars : DEFAULT_SCHOOL_CALENDARS;
+
+  const availableYears = Array.from(
+    new Set(activeCalendars.map((c) => c.year))
+  ).sort((a, b) => b - a);
 
   const [language, setLanguage] = useState<LessonLanguage>(defaultLanguage);
   const [section, setSection] = useState<SchoolSection>("secondary");
-  const [schoolType, setSchoolType] = useState<SchoolCalendarType>(
-    "Sinhala & Tamil Schools"
+  const [selectedYear, setSelectedYear] = useState<number>(
+    availableYears[0] || 2027
   );
-  const [starts, setStarts] = useState<[string, string, string]>(
-    SCHOOL_CALENDARS_2027["Sinhala & Tamil Schools"].starts
+  const [selectedCalId, setSelectedCalId] = useState<string>(
+    activeCalendars[0]?.id || "2027-st"
   );
-  const [days, setDays] = useState<[number, number, number]>(
-    SCHOOL_CALENDARS_2027["Sinhala & Tamil Schools"].days
-  );
+  const initialCal =
+    activeCalendars.find((c) => c.id === selectedCalId) || activeCalendars[0];
+
+  const [starts, setStarts] = useState<[string, string, string]>([
+    ...initialCal.starts,
+  ] as [string, string, string]);
+  const [days, setDays] = useState<[number, number, number]>([
+    ...initialCal.days,
+  ] as [number, number, number]);
+
+  const yearCalendars = activeCalendars.filter((c) => c.year === selectedYear);
+  const currentCal =
+    yearCalendars.find((c) => c.id === selectedCalId) ||
+    yearCalendars[0] ||
+    activeCalendars[0];
+  const schoolType = currentCal.type;
 
   const [school, setSchool] = useState(defaultSchool);
   const [teacherName, setTeacherName] = useState(defaultTeacher);
@@ -90,11 +111,20 @@ export function AnnualSchemeGenerator({
   const termPeriods = splitPeriodsAcrossTerms(annualPeriods, days);
   const totalDays = days[0] + days[1] + days[2];
 
-  function handleCalendarSelect(nextType: SchoolCalendarType) {
-    setSchoolType(nextType);
-    const cfg = SCHOOL_CALENDARS_2027[nextType];
-    setStarts([...cfg.starts] as [string, string, string]);
-    setDays([...cfg.days] as [number, number, number]);
+  function handleYearChange(yr: number) {
+    setSelectedYear(yr);
+    const matching = activeCalendars.filter((c) => c.year === yr);
+    if (matching[0]) {
+      setSelectedCalId(matching[0].id);
+      setStarts([...matching[0].starts] as [string, string, string]);
+      setDays([...matching[0].days] as [number, number, number]);
+    }
+  }
+
+  function handleCalendarSelect(cal: SchoolCalendarEntry) {
+    setSelectedCalId(cal.id);
+    setStarts([...cal.starts] as [string, string, string]);
+    setDays([...cal.days] as [number, number, number]);
   }
 
   function handleSectionChange(nextSec: SchoolSection) {
@@ -119,13 +149,12 @@ export function AnnualSchemeGenerator({
     setError(null);
     setGenerating(true);
 
-    const calCfg = SCHOOL_CALENDARS_2027[schoolType];
     const calLabel =
       language === "Tamil"
-        ? calCfg.labelTa
+        ? currentCal.labelTa
         : language === "Sinhala"
-        ? calCfg.labelSi
-        : calCfg.labelEn;
+        ? currentCal.labelSi
+        : currentCal.labelEn;
 
     try {
       if (demoMode || !isSupabaseConfigured()) {
@@ -194,10 +223,10 @@ export function AnnualSchemeGenerator({
           generated_content: {
             scheme_title:
               language === "Tamil"
-                ? `வருடாந்த வேலைத்திட்டம் - 2027 (${grade} ${subject})`
+                ? `வருடாந்த வேலைத்திட்டம் - ${selectedYear} (${grade} ${subject})`
                 : language === "Sinhala"
-                ? `වාර්ෂික වැඩ සටහන - 2027 (${grade} ${subject})`
-                : `Annual Scheme of Work - 2027 (${grade} ${subject})`,
+                ? `වාර්ෂික වැඩ සටහන - ${selectedYear} (${grade} ${subject})`
+                : `Annual Scheme of Work - ${selectedYear} (${grade} ${subject})`,
             calendar_label: calLabel,
             section_label:
               section === "primary"
@@ -602,11 +631,11 @@ export function AnnualSchemeGenerator({
       <div className="mb-6">
         <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2.5">
           <CalendarDays className="h-7 w-7 text-blue-700" />
-          வருடாந்த வேலைத்திட்டம் – 2027 (Annual Scheme)
+          வருடாந்த வேலைத்திட்டம் – {selectedYear} (Annual Scheme)
         </h1>
         <p className="mt-1 text-sm text-slate-600 font-tamil">
-          இலங்கைப் பாடசாலை 2027 நாட்காட்டியின்படி 3 தவணைகளுக்குமான முழு வருடாந்த
-          வேலைத்திட்டம் (Primary · Secondary · Grade 6 Reform).
+          இலங்கைப் பாடசாலை {selectedYear} நாட்காட்டியின்படி 3 தவணைகளுக்குமான முழு
+          வருடாந்த வேலைத்திட்டம் (Primary · Secondary · Grade 6 Reform).
         </p>
       </div>
 
@@ -686,23 +715,39 @@ export function AnnualSchemeGenerator({
           </div>
         </section>
 
-        {/* 2027 School Calendar & Periods */}
+        {/* Multi-Year School Calendar & Periods */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-sm space-y-4">
-          <h2 className="text-base font-bold text-slate-900">
-            2. பாடசாலை நாட்காட்டி (2027) & பாடவேளைகள்
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-slate-900">
+              2. பாடசாலை நாட்காட்டி ({selectedYear}) & பாடவேளைகள்
+            </h2>
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-semibold text-slate-500">Year:</span>
+              {availableYears.map((yr) => (
+                <button
+                  key={yr}
+                  type="button"
+                  onClick={() => handleYearChange(yr)}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-bold transition cursor-pointer ${
+                    selectedYear === yr
+                      ? "bg-blue-700 text-white"
+                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  }`}
+                >
+                  {yr}
+                </button>
+              ))}
+            </div>
+          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {(
-              ["Sinhala & Tamil Schools", "Muslim Schools"] as SchoolCalendarType[]
-            ).map((calType) => {
-              const cfg = SCHOOL_CALENDARS_2027[calType];
-              const active = schoolType === calType;
+            {yearCalendars.map((cal) => {
+              const active = currentCal.id === cal.id;
               return (
                 <button
-                  key={calType}
+                  key={cal.id}
                   type="button"
-                  onClick={() => handleCalendarSelect(calType)}
+                  onClick={() => handleCalendarSelect(cal)}
                   className={`rounded-xl border-2 p-3.5 text-left transition cursor-pointer ${
                     active
                       ? "border-blue-700 bg-blue-50 text-blue-950"
@@ -710,11 +755,16 @@ export function AnnualSchemeGenerator({
                   }`}
                 >
                   <div className="text-sm font-bold font-tamil">
-                    {cfg.labelTa}
+                    {language === "Tamil"
+                      ? cal.labelTa
+                      : language === "Sinhala"
+                      ? cal.labelSi
+                      : cal.labelEn}
                   </div>
                   <div className="mt-1 text-xs text-slate-500">
-                    நாட்கள்: {cfg.days.join(" + ")} = 197 · ஆரம்பம்:{" "}
-                    {cfg.starts.join(" / ")}
+                    நாட்கள்: {cal.days.join(" + ")} ={" "}
+                    {cal.days[0] + cal.days[1] + cal.days[2]} · ஆரம்பம்:{" "}
+                    {cal.starts.join(" / ")}
                   </div>
                 </button>
               );

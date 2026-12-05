@@ -19,8 +19,14 @@ import {
   AlertCircle,
   KeyRound,
   XCircle,
+  CalendarDays,
+  Plus,
 } from "lucide-react";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import {
+  DEFAULT_SCHOOL_CALENDARS,
+  type SchoolCalendarEntry,
+} from "@/lib/calendars";
 import type {
   AnnualSchemeRecord,
   DownloadGateSettings,
@@ -48,9 +54,21 @@ export function AdminDashboard() {
     full_price_lkr: 1000,
   });
   const [savingGate, setSavingGate] = useState(false);
-  const [activeTab, setActiveTab] = useState<"users" | "approvals" | "plans">(
-    "users"
+  const [calendars, setCalendars] = useState<SchoolCalendarEntry[]>(
+    DEFAULT_SCHOOL_CALENDARS
   );
+  const [newCalYear, setNewCalYear] = useState(2028);
+  const [newCalType, setNewCalType] = useState("Sinhala & Tamil Schools");
+  const [newCalT1Start, setNewCalT1Start] = useState("2028-01-03");
+  const [newCalT2Start, setNewCalT2Start] = useState("2028-04-24");
+  const [newCalT3Start, setNewCalT3Start] = useState("2028-08-28");
+  const [newCalDays, setNewCalDays] = useState<[number, number, number]>([
+    65, 66, 66,
+  ]);
+  const [savingCal, setSavingCal] = useState(false);
+  const [activeTab, setActiveTab] = useState<
+    "users" | "approvals" | "calendars" | "plans"
+  >("users");
 
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<"all" | UserRole>("all");
@@ -65,7 +83,7 @@ export function AdminDashboard() {
       { data: profilesData, error: profErr },
       { data: plansData, error: plansErr },
       { data: annualData },
-      { data: gateData },
+      { data: settingsData },
     ] = await Promise.all([
       supabase
         .from("profiles")
@@ -83,9 +101,8 @@ export function AdminDashboard() {
         .limit(200),
       supabase
         .from("app_settings")
-        .select("value")
-        .eq("key", "download_gate")
-        .single(),
+        .select("key, value")
+        .in("key", ["download_gate", "school_calendars"]),
     ]);
 
     if (profErr) {
@@ -104,8 +121,15 @@ export function AdminDashboard() {
       setAnnualSchemes(annualData as AnnualSchemeRecord[]);
     }
 
-    if (gateData?.value) {
-      setDownloadGate(gateData.value as DownloadGateSettings);
+    if (settingsData) {
+      const gateRow = settingsData.find((r) => r.key === "download_gate");
+      if (gateRow?.value) {
+        setDownloadGate(gateRow.value as DownloadGateSettings);
+      }
+      const calRow = settingsData.find((r) => r.key === "school_calendars");
+      if (Array.isArray(calRow?.value) && calRow.value.length > 0) {
+        setCalendars(calRow.value as SchoolCalendarEntry[]);
+      }
     }
   }, []);
 
@@ -274,6 +298,48 @@ export function AdminDashboard() {
     } finally {
       setBusyId(null);
     }
+  }
+
+  async function saveCalendarsList(next: SchoolCalendarEntry[]) {
+    setSavingCal(true);
+    setError(null);
+    try {
+      const supabase = createClient();
+      const { error: err } = await supabase
+        .from("app_settings")
+        .upsert({ key: "school_calendars", value: next });
+      if (err) throw new Error(err.message);
+      setCalendars(next);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to save calendars.");
+    } finally {
+      setSavingCal(false);
+    }
+  }
+
+  async function handleAddCalendar(e: React.FormEvent) {
+    e.preventDefault();
+    const isMuslim = newCalType.toLowerCase().includes("muslim");
+    const entry: SchoolCalendarEntry = {
+      id: `${newCalYear}-${Date.now()}`,
+      year: newCalYear,
+      type: newCalType,
+      labelTa: isMuslim
+        ? `முஸ்லிம் பாடசாலைகள் – ${newCalYear}`
+        : `${newCalType === "Sinhala & Tamil Schools" ? "சிங்கள, தமிழ் மொழிமூலப் பாடசாலைகள்" : newCalType} – ${newCalYear}`,
+      labelSi: isMuslim
+        ? `මුස්ලිම් පාසල් – ${newCalYear}`
+        : `${newCalType === "Sinhala & Tamil Schools" ? "සිංහල හා දෙමළ පාසල්" : newCalType} – ${newCalYear}`,
+      labelEn: `${newCalType} – ${newCalYear}`,
+      starts: [newCalT1Start, newCalT2Start, newCalT3Start],
+      days: [...newCalDays] as [number, number, number],
+    };
+    await saveCalendarsList([entry, ...calendars]);
+  }
+
+  async function handleDeleteCalendar(id: string) {
+    if (calendars.length <= 1) return;
+    await saveCalendarsList(calendars.filter((c) => c.id !== id));
   }
 
   async function handleSignOut() {
@@ -484,6 +550,18 @@ export function AdminDashboard() {
             </button>
             <button
               type="button"
+              onClick={() => setActiveTab("calendars")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold transition cursor-pointer ${
+                activeTab === "calendars"
+                  ? "bg-blue-700 text-white"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <CalendarDays className="h-4 w-4" />
+              Calendars ({calendars.length})
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveTab("plans")}
               className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold transition cursor-pointer ${
                 activeTab === "plans"
@@ -506,7 +584,183 @@ export function AdminDashboard() {
           </button>
         </div>
 
-        {activeTab === "approvals" ? (
+        {activeTab === "calendars" ? (
+          <section className="space-y-4">
+            <form
+              onSubmit={handleAddCalendar}
+              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4"
+            >
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Add School Calendar for Any Year (2028, 2029, 2030...)
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Every calendar you add here immediately becomes available to
+                  all teachers in the Annual Scheme Generator.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Academic Year
+                  </label>
+                  <input
+                    type="number"
+                    min={2025}
+                    max={2050}
+                    required
+                    value={newCalYear}
+                    onChange={(e) => {
+                      const yr = Number(e.target.value) || 2028;
+                      setNewCalYear(yr);
+                      setNewCalT1Start(`${yr}-01-04`);
+                      setNewCalT2Start(`${yr}-04-26`);
+                      setNewCalT3Start(`${yr}-08-30`);
+                    }}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    School Calendar Type
+                  </label>
+                  <select
+                    value={newCalType}
+                    onChange={(e) => setNewCalType(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                  >
+                    <option value="Sinhala & Tamil Schools">
+                      Sinhala & Tamil Schools (சிங்கள, தமிழ் பாடசாலைகள்)
+                    </option>
+                    <option value="Muslim Schools">
+                      Muslim Schools (முஸ்லிம் பாடசாலைகள்)
+                    </option>
+                    <option value="International / Private Schools">
+                      International / Private Schools
+                    </option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {[
+                  {
+                    label: "Term 1 Start & Days",
+                    start: newCalT1Start,
+                    setStart: setNewCalT1Start,
+                    dayIdx: 0,
+                  },
+                  {
+                    label: "Term 2 Start & Days",
+                    start: newCalT2Start,
+                    setStart: setNewCalT2Start,
+                    dayIdx: 1,
+                  },
+                  {
+                    label: "Term 3 Start & Days",
+                    start: newCalT3Start,
+                    setStart: setNewCalT3Start,
+                    dayIdx: 2,
+                  },
+                ].map((t) => (
+                  <div
+                    key={t.dayIdx}
+                    className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1.5"
+                  >
+                    <div className="text-xs font-bold text-slate-700">
+                      {t.label}
+                    </div>
+                    <input
+                      type="date"
+                      required
+                      value={t.start}
+                      onChange={(e) => t.setStart(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      max={120}
+                      required
+                      value={newCalDays[t.dayIdx]}
+                      onChange={(e) => {
+                        const next = [...newCalDays] as [
+                          number,
+                          number,
+                          number
+                        ];
+                        next[t.dayIdx] = Math.max(
+                          1,
+                          Number(e.target.value) || 60
+                        );
+                        setNewCalDays(next);
+                      }}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={savingCal}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-700 px-4 py-2 text-sm font-bold text-white hover:bg-blue-800 disabled:opacity-60 cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" />
+                  {savingCal ? "Saving..." : `Add ${newCalYear} Calendar`}
+                </button>
+              </div>
+            </form>
+
+            <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-slate-50 text-xs uppercase text-slate-500 border-b border-slate-200">
+                  <tr>
+                    <th className="px-4 py-3 font-semibold">Year</th>
+                    <th className="px-4 py-3 font-semibold">Calendar</th>
+                    <th className="px-4 py-3 font-semibold">Term Starts</th>
+                    <th className="px-4 py-3 font-semibold">School Days</th>
+                    <th className="px-4 py-3 font-semibold text-right">
+                      Action
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {calendars.map((c) => (
+                    <tr key={c.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-3 font-extrabold text-blue-800">
+                        {c.year}
+                      </td>
+                      <td className="px-4 py-3 font-semibold text-slate-900">
+                        {c.labelEn}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-600">
+                        {c.starts.join(" · ")}
+                      </td>
+                      <td className="px-4 py-3 text-xs font-semibold text-slate-700">
+                        {c.days.join(" + ")} ={" "}
+                        {c.days[0] + c.days[1] + c.days[2]}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          disabled={savingCal || calendars.length <= 1}
+                          onClick={() => handleDeleteCalendar(c.id)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-40 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Remove
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        ) : activeTab === "approvals" ? (
           <section className="space-y-4">
             {/* Master Download Approval Toggle & Pricing */}
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
