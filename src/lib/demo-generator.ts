@@ -241,6 +241,11 @@ export function generateDemoLessonPlan(
     source_file_url: form.source_url || null,
     page_from: form.page_from ? Number(form.page_from) : null,
     page_to: form.page_to ? Number(form.page_to) : null,
+    section: form.section || "secondary",
+    plan_mode: form.plan_mode || "full",
+    lp_format: form.lp_format || "general",
+    price_lkr: form.plan_mode === "template" ? 500 : 1000,
+    download_status: "none",
     generated_content,
     created_at: new Date().toISOString(),
   };

@@ -18,6 +18,8 @@ import {
   Sparkles,
   Eye,
   EyeOff,
+  Lock,
+  Clock,
 } from "lucide-react";
 import { getLanguageFontClass, NIE_LABELS } from "@/lib/i18n";
 import {
@@ -27,6 +29,7 @@ import {
 } from "@/lib/export-helpers";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import type {
+  DownloadGateSettings,
   LessonPlanRecord,
   PeriodPlan,
   TeachingLearningProcess,
@@ -40,6 +43,8 @@ interface LessonPlanPreviewProps {
   saving?: boolean;
   schoolLogoUrl?: string | null;
   demoMode?: boolean;
+  isAdmin?: boolean;
+  downloadGate?: DownloadGateSettings;
 }
 
 const FIVE_E_KEYS: Array<keyof TeachingLearningProcess> = [
@@ -57,6 +62,12 @@ export function LessonPlanPreview({
   saving = false,
   schoolLogoUrl = null,
   demoMode = false,
+  isAdmin = false,
+  downloadGate = {
+    require_approval: false,
+    template_price_lkr: 500,
+    full_price_lkr: 1000,
+  },
 }: LessonPlanPreviewProps) {
   const exportRef = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<LessonPlanRecord>(plan);
@@ -69,6 +80,30 @@ export function LessonPlanPreview({
   const [generatingWorksheet, setGeneratingWorksheet] = useState(false);
   const [showMarkingScheme, setShowMarkingScheme] = useState(true);
   const [worksheetError, setWorksheetError] = useState<string | null>(null);
+  const [requestingApproval, setRequestingApproval] = useState(false);
+
+  const canDownload =
+    isAdmin ||
+    !downloadGate.require_approval ||
+    draft.download_status === "approved";
+
+  async function handleRequestApproval() {
+    setRequestingApproval(true);
+    try {
+      if (!demoMode && isSupabaseConfigured()) {
+        const supabase = createClient();
+        await supabase
+          .from("lesson_plans")
+          .update({ download_status: "pending" })
+          .eq("id", draft.id);
+      }
+      const next: LessonPlanRecord = { ...draft, download_status: "pending" };
+      setDraft(next);
+      await onUpdatePlan(next);
+    } finally {
+      setRequestingApproval(false);
+    }
+  }
 
   const labels = NIE_LABELS[draft.language] || NIE_LABELS.English;
   const fontClass = getLanguageFontClass(draft.language);
@@ -315,47 +350,78 @@ export function LessonPlanPreview({
             <span className="hidden md:inline">WhatsApp</span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleDownloadWord}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900 hover:bg-blue-100 transition cursor-pointer"
-            title="Download Microsoft Word (.doc)"
-          >
-            <FileText className="h-4 w-4" />
-            <span className="hidden sm:inline">Word</span>
-          </button>
+          {canDownload ? (
+            <>
+              <button
+                type="button"
+                onClick={handleDownloadWord}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900 hover:bg-blue-100 transition cursor-pointer"
+                title="Download Microsoft Word (.doc)"
+              >
+                <FileText className="h-4 w-4" />
+                <span className="hidden sm:inline">Word</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={handlePrint}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition cursor-pointer"
-          >
-            <Printer className="h-4 w-4" />
-            Print
-          </button>
+              <button
+                type="button"
+                onClick={handlePrint}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition cursor-pointer"
+              >
+                <Printer className="h-4 w-4" />
+                Print
+              </button>
 
-          <button
-            type="button"
-            disabled={downloadingPdf}
-            onClick={handleDownloadPdf}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-800 disabled:opacity-60 transition cursor-pointer"
-          >
-            {downloadingPdf ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Exporting PDF...
-              </>
-            ) : (
-              <>
-                <Download className="h-4 w-4" />
-                {docView === "notes_of_lesson"
-                  ? "Download Notes PDF"
-                  : docView === "worksheet"
-                  ? "Download Worksheet PDF"
-                  : "Download PDF"}
-              </>
-            )}
-          </button>
+              <button
+                type="button"
+                disabled={downloadingPdf}
+                onClick={handleDownloadPdf}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-800 disabled:opacity-60 transition cursor-pointer"
+              >
+                {downloadingPdf ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Exporting PDF...
+                  </>
+                ) : (
+                  <>
+                    <Download className="h-4 w-4" />
+                    {docView === "notes_of_lesson"
+                      ? "Download Notes PDF"
+                      : docView === "worksheet"
+                      ? "Download Worksheet PDF"
+                      : "Download PDF"}
+                  </>
+                )}
+              </button>
+            </>
+          ) : draft.download_status === "pending" ? (
+            <span className="inline-flex items-center gap-1.5 rounded-xl bg-amber-100 border border-amber-300 px-3.5 py-2 text-xs font-bold text-amber-900">
+              <Clock className="h-4 w-4" />
+              Approval Pending (Rs.{" "}
+              {draft.price_lkr ||
+                (draft.plan_mode === "template"
+                  ? downloadGate.template_price_lkr
+                  : downloadGate.full_price_lkr)}
+              /=)
+            </span>
+          ) : (
+            <button
+              type="button"
+              disabled={requestingApproval}
+              onClick={handleRequestApproval}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-amber-700 disabled:opacity-60 transition cursor-pointer"
+            >
+              <Lock className="h-4 w-4" />
+              {requestingApproval
+                ? "Requesting..."
+                : `Request Download (Rs. ${
+                    draft.price_lkr ||
+                    (draft.plan_mode === "template"
+                      ? downloadGate.template_price_lkr
+                      : downloadGate.full_price_lkr)
+                  }/=)`}
+            </button>
+          )}
         </div>
       </div>
 
@@ -1105,6 +1171,251 @@ export function LessonPlanPreview({
               </div>
             </div>
           </article>
+        ) : draft.lp_format === "english" ? (
+          /* ================= OFFICIAL ENGLISH SUBJECT LESSON PLAN FORMAT ================= */
+          (draft.generated_content?.periods || []).map((period, pIdx) => (
+            <article
+              key={pIdx}
+              className="nie-period-sheet rounded-2xl p-5 sm:p-7 shadow-sm"
+              style={{
+                backgroundColor: "#ffffff",
+                border: "1px solid #cbd5e1",
+                pageBreakAfter:
+                  pIdx < draft.generated_content.periods.length - 1
+                    ? "always"
+                    : "auto",
+              }}
+            >
+              <div
+                style={{
+                  borderBottom: "2px solid #1d4ed8",
+                  paddingBottom: "10px",
+                  marginBottom: "14px",
+                  textAlign: "center",
+                }}
+              >
+                {schoolLogoUrl && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={schoolLogoUrl}
+                    alt="School crest"
+                    style={{
+                      height: "48px",
+                      width: "auto",
+                      margin: "0 auto 6px auto",
+                      display: "block",
+                      objectFit: "contain",
+                    }}
+                  />
+                )}
+                <h1
+                  style={{
+                    fontSize: "18px",
+                    fontWeight: 800,
+                    color: "#1e3a8a",
+                    margin: 0,
+                  }}
+                >
+                  ENGLISH LESSON PLAN — LESSON {period.period_number}
+                </h1>
+                <p
+                  style={{
+                    fontSize: "11.5px",
+                    color: "#475569",
+                    margin: "3px 0 0 0",
+                  }}
+                >
+                  {draft.school} · {draft.teacher_name}
+                </p>
+              </div>
+
+              <table className="nie-table">
+                <tbody>
+                  <tr>
+                    <th style={{ width: "26%" }}>1. Date</th>
+                    <td>{period.date || "—"}</td>
+                    <th style={{ width: "22%" }}>2. Subject</th>
+                    <td>{draft.subject}</td>
+                  </tr>
+                  <tr>
+                    <th>3. Grade & Term</th>
+                    <td>
+                      {draft.grade} ({draft.term})
+                    </td>
+                    <th>4. Duration</th>
+                    <td>
+                      {period.duration_minutes || draft.minutes_per_period} mins
+                    </td>
+                  </tr>
+                  <tr>
+                    <th>5. Unit / Lesson</th>
+                    <td colSpan={3}>
+                      {draft.generated_content.unit_title} —{" "}
+                      {period.lesson_subtopic}
+                    </td>
+                  </tr>
+                  <tr>
+                    <th>6. Competency</th>
+                    <td colSpan={3}>
+                      {draft.plan_mode === "template" ? (
+                        <div style={{ height: "28px" }} />
+                      ) : (
+                        period.competency
+                      )}
+                    </td>
+                  </tr>
+                  <tr>
+                    <th>7. Competency Level</th>
+                    <td colSpan={3}>
+                      {draft.plan_mode === "template" ? (
+                        <div style={{ height: "28px" }} />
+                      ) : (
+                        period.competency_level
+                      )}
+                    </td>
+                  </tr>
+                  <tr>
+                    <th>8. Subject Content</th>
+                    <td colSpan={3}>
+                      {draft.plan_mode === "template" ? (
+                        <div style={{ height: "28px" }} />
+                      ) : (
+                        period.lesson_subtopic
+                      )}
+                    </td>
+                  </tr>
+                  <tr>
+                    <th>9. Learning Outcomes</th>
+                    <td colSpan={3}>
+                      {draft.plan_mode === "template" ? (
+                        <div style={{ height: "48px" }} />
+                      ) : (
+                        <ul style={{ margin: 0, paddingLeft: "18px", listStyleType: "disc" }}>
+                          {(period.learning_outcomes || []).map((o, i) => (
+                            <li key={i}>{o}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </td>
+                  </tr>
+                  <tr>
+                    <th>10. Teaching Aids / Annexes</th>
+                    <td colSpan={3}>
+                      {draft.plan_mode === "template" ? (
+                        <div style={{ height: "32px" }} />
+                      ) : (
+                        (period.teaching_aids || []).join(" · ")
+                      )}
+                    </td>
+                  </tr>
+                  <tr>
+                    <th>11. Setting the Scene</th>
+                    <td colSpan={3}>
+                      {draft.plan_mode === "template" ? (
+                        <div style={{ height: "42px" }} />
+                      ) : (
+                        <>
+                          <strong>Teacher:</strong>{" "}
+                          {period.teaching_learning_process?.engagement?.teacher_activity}
+                          <br />
+                          <strong>Students:</strong>{" "}
+                          {period.teaching_learning_process?.engagement?.student_activity}
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                  <tr>
+                    <th>12. Learning–Teaching Process (STEP 01 – 04)</th>
+                    <td colSpan={3}>
+                      {draft.plan_mode === "template" ? (
+                        <div style={{ height: "140px" }} />
+                      ) : (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                          {(
+                            [
+                              ["STEP 01 (Presentation / Exploration)", "exploration"],
+                              ["STEP 02 (Practice / Explanation)", "explanation"],
+                              ["STEP 03 (Production / Elaboration)", "elaboration"],
+                              ["STEP 04 (Consolidation / Evaluation)", "evaluation"],
+                            ] as const
+                          ).map(([title, key]) => {
+                            const st = period.teaching_learning_process?.[key];
+                            if (!st) return null;
+                            return (
+                              <div
+                                key={key}
+                                style={{
+                                  borderBottom: "1px dashed #cbd5e1",
+                                  paddingBottom: "5px",
+                                }}
+                              >
+                                <strong style={{ color: "#1e3a8a" }}>
+                                  {title} ({st.time_minutes} mins):
+                                </strong>{" "}
+                                {st.teacher_activity} /{" "}
+                                <em>{st.student_activity}</em>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                  <tr>
+                    <th>13. Evaluation & Feedback</th>
+                    <td colSpan={3}>
+                      {draft.plan_mode === "template" ? (
+                        <div style={{ height: "40px" }} />
+                      ) : (
+                        (period.assessment || []).join(" · ")
+                      )}
+                    </td>
+                  </tr>
+                  <tr>
+                    <th>14. Follow-up Activity</th>
+                    <td colSpan={3}>
+                      {draft.plan_mode === "template" ? (
+                        <div style={{ height: "28px" }} />
+                      ) : (
+                        period.homework
+                      )}
+                    </td>
+                  </tr>
+                  <tr>
+                    <th>15. Reflective Journal</th>
+                    <td colSpan={3}>
+                      <div style={{ minHeight: "48px" }}>
+                        {period.remarks || ""}
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(3, 1fr)",
+                  gap: "24px",
+                  marginTop: "24px",
+                  paddingTop: "10px",
+                  fontSize: "11.5px",
+                  color: "#334155",
+                  textAlign: "center",
+                }}
+              >
+                <div style={{ borderTop: "1px dotted #475569", paddingTop: "5px" }}>
+                  Teacher&apos;s Signature
+                </div>
+                <div style={{ borderTop: "1px dotted #475569", paddingTop: "5px" }}>
+                  Sectional Head&apos;s Signature
+                </div>
+                <div style={{ borderTop: "1px dotted #475569", paddingTop: "5px" }}>
+                  Principal&apos;s Signature
+                </div>
+              </div>
+            </article>
+          ))
         ) : (
           (draft.generated_content?.periods || []).map((period, pIdx) => (
           <article

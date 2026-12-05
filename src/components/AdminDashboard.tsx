@@ -17,9 +17,18 @@ import {
   Crown,
   UserCheck,
   AlertCircle,
+  KeyRound,
+  XCircle,
 } from "lucide-react";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
-import type { LessonPlanRecord, Profile, UserRole } from "@/types/lesson-plan";
+import type {
+  AnnualSchemeRecord,
+  DownloadGateSettings,
+  DownloadStatus,
+  LessonPlanRecord,
+  Profile,
+  UserRole,
+} from "@/types/lesson-plan";
 
 export function AdminDashboard() {
   const router = useRouter();
@@ -32,7 +41,16 @@ export function AdminDashboard() {
 
   const [users, setUsers] = useState<Profile[]>([]);
   const [plans, setPlans] = useState<LessonPlanRecord[]>([]);
-  const [activeTab, setActiveTab] = useState<"users" | "plans">("users");
+  const [annualSchemes, setAnnualSchemes] = useState<AnnualSchemeRecord[]>([]);
+  const [downloadGate, setDownloadGate] = useState<DownloadGateSettings>({
+    require_approval: false,
+    template_price_lkr: 500,
+    full_price_lkr: 1000,
+  });
+  const [savingGate, setSavingGate] = useState(false);
+  const [activeTab, setActiveTab] = useState<"users" | "approvals" | "plans">(
+    "users"
+  );
 
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<"all" | UserRole>("all");
@@ -43,18 +61,32 @@ export function AdminDashboard() {
     setError(null);
     const supabase = createClient();
 
-    const [{ data: profilesData, error: profErr }, { data: plansData, error: plansErr }] =
-      await Promise.all([
-        supabase
-          .from("profiles")
-          .select("*")
-          .order("created_at", { ascending: false }),
-        supabase
-          .from("lesson_plans")
-          .select("*")
-          .order("created_at", { ascending: false })
-          .limit(200),
-      ]);
+    const [
+      { data: profilesData, error: profErr },
+      { data: plansData, error: plansErr },
+      { data: annualData },
+      { data: gateData },
+    ] = await Promise.all([
+      supabase
+        .from("profiles")
+        .select("*")
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("lesson_plans")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(200),
+      supabase
+        .from("annual_schemes")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(200),
+      supabase
+        .from("app_settings")
+        .select("value")
+        .eq("key", "download_gate")
+        .single(),
+    ]);
 
     if (profErr) {
       setError(`Could not load users: ${profErr.message}`);
@@ -66,6 +98,14 @@ export function AdminDashboard() {
       setError(`Could not load lesson plans: ${plansErr.message}`);
     } else if (plansData) {
       setPlans(plansData as LessonPlanRecord[]);
+    }
+
+    if (annualData) {
+      setAnnualSchemes(annualData as AnnualSchemeRecord[]);
+    }
+
+    if (gateData?.value) {
+      setDownloadGate(gateData.value as DownloadGateSettings);
     }
   }, []);
 
@@ -183,6 +223,54 @@ export function AdminDashboard() {
       setPlans((prev) => prev.filter((p) => p.id !== planId));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to delete plan.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function saveDownloadGate(next: DownloadGateSettings) {
+    setSavingGate(true);
+    setError(null);
+    try {
+      const supabase = createClient();
+      const { error: err } = await supabase
+        .from("app_settings")
+        .upsert({ key: "download_gate", value: next });
+      if (err) throw new Error(err.message);
+      setDownloadGate(next);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to save gate settings.");
+    } finally {
+      setSavingGate(false);
+    }
+  }
+
+  async function updateDownloadApproval(
+    table: "lesson_plans" | "annual_schemes",
+    id: string,
+    status: DownloadStatus
+  ) {
+    setBusyId(id);
+    setError(null);
+    try {
+      const supabase = createClient();
+      const { error: err } = await supabase
+        .from(table)
+        .update({ download_status: status })
+        .eq("id", id);
+      if (err) throw new Error(err.message);
+
+      if (table === "lesson_plans") {
+        setPlans((prev) =>
+          prev.map((p) => (p.id === id ? { ...p, download_status: status } : p))
+        );
+      } else {
+        setAnnualSchemes((prev) =>
+          prev.map((s) => (s.id === id ? { ...s, download_status: status } : s))
+        );
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to update approval.");
     } finally {
       setBusyId(null);
     }
@@ -380,6 +468,22 @@ export function AdminDashboard() {
             </button>
             <button
               type="button"
+              onClick={() => setActiveTab("approvals")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold transition cursor-pointer ${
+                activeTab === "approvals"
+                  ? "bg-blue-700 text-white"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <KeyRound className="h-4 w-4" />
+              Download Approvals (
+              {plans.filter((p) => p.download_status === "pending").length +
+                annualSchemes.filter((s) => s.download_status === "pending")
+                  .length}
+              )
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveTab("plans")}
               className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold transition cursor-pointer ${
                 activeTab === "plans"
@@ -402,7 +506,178 @@ export function AdminDashboard() {
           </button>
         </div>
 
-        {activeTab === "users" ? (
+        {activeTab === "approvals" ? (
+          <section className="space-y-4">
+            {/* Master Download Approval Toggle & Pricing */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Download Approval Gate & Pricing (Rs. 500 / Rs. 1000)
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  When ON, teachers can preview for free but need your Admin
+                  approval before downloading PDF or Word files. Admins always
+                  download freely.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex items-center gap-2 text-sm font-bold text-slate-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    disabled={savingGate}
+                    checked={downloadGate.require_approval}
+                    onChange={(e) =>
+                      saveDownloadGate({
+                        ...downloadGate,
+                        require_approval: e.target.checked,
+                      })
+                    }
+                    className="h-4 w-4 accent-blue-700"
+                  />
+                  Require Approval
+                </label>
+                <div className="flex items-center gap-1.5 text-xs">
+                  <span className="text-slate-500">Template Rs.</span>
+                  <input
+                    type="number"
+                    value={downloadGate.template_price_lkr}
+                    onChange={(e) =>
+                      setDownloadGate({
+                        ...downloadGate,
+                        template_price_lkr: Number(e.target.value) || 500,
+                      })
+                    }
+                    onBlur={() => saveDownloadGate(downloadGate)}
+                    className="w-20 rounded-lg border border-slate-300 px-2 py-1 text-xs"
+                  />
+                </div>
+                <div className="flex items-center gap-1.5 text-xs">
+                  <span className="text-slate-500">Full Rs.</span>
+                  <input
+                    type="number"
+                    value={downloadGate.full_price_lkr}
+                    onChange={(e) =>
+                      setDownloadGate({
+                        ...downloadGate,
+                        full_price_lkr: Number(e.target.value) || 1000,
+                      })
+                    }
+                    onBlur={() => saveDownloadGate(downloadGate)}
+                    className="w-20 rounded-lg border border-slate-300 px-2 py-1 text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Combined Approval Queue */}
+            <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-slate-50 text-xs uppercase text-slate-500 border-b border-slate-200">
+                    <tr>
+                      <th className="px-4 py-3 font-semibold">Type & Subject</th>
+                      <th className="px-4 py-3 font-semibold">Teacher & School</th>
+                      <th className="px-4 py-3 font-semibold">Mode / Price</th>
+                      <th className="px-4 py-3 font-semibold">Status</th>
+                      <th className="px-4 py-3 font-semibold text-right">
+                        Decision
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {[
+                      ...annualSchemes.map((s) => ({
+                        table: "annual_schemes" as const,
+                        id: s.id,
+                        label: `Annual 2027 · ${s.subject} (${s.grade})`,
+                        teacher: s.teacher_name,
+                        school: s.school,
+                        mode: s.plan_mode,
+                        price: s.price_lkr,
+                        status: s.download_status || "none",
+                      })),
+                      ...plans.map((p) => ({
+                        table: "lesson_plans" as const,
+                        id: p.id,
+                        label: `Lesson Plan · ${p.subject} (${p.grade})`,
+                        teacher: p.teacher_name,
+                        school: p.school,
+                        mode: p.plan_mode || "full",
+                        price: p.price_lkr || 1000,
+                        status: p.download_status || "none",
+                      })),
+                    ].map((row) => (
+                      <tr key={`${row.table}-${row.id}`} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-3 font-semibold text-slate-900">
+                          {row.label}
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="text-slate-800">{row.teacher}</div>
+                          <div className="text-xs text-slate-500">
+                            {row.school}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-xs font-semibold text-slate-700">
+                          {row.mode === "template" ? "Template" : "Full"} · Rs.{" "}
+                          {row.price}/=
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${
+                              row.status === "approved"
+                                ? "bg-emerald-50 text-emerald-800"
+                                : row.status === "pending"
+                                ? "bg-amber-100 text-amber-900"
+                                : row.status === "rejected"
+                                ? "bg-red-50 text-red-700"
+                                : "bg-slate-100 text-slate-600"
+                            }`}
+                          >
+                            {row.status}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={busyId === row.id}
+                              onClick={() =>
+                                updateDownloadApproval(
+                                  row.table,
+                                  row.id,
+                                  "approved"
+                                )
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyId === row.id}
+                              onClick={() =>
+                                updateDownloadApproval(
+                                  row.table,
+                                  row.id,
+                                  "rejected"
+                                )
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50 cursor-pointer"
+                            >
+                              <XCircle className="h-3.5 w-3.5" />
+                              Reject
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        ) : activeTab === "users" ? (
           <section className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
             {/* Search & Role Filter */}
             <div className="p-4 border-b border-slate-200 flex flex-col sm:flex-row gap-3 justify-between">

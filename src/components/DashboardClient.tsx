@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   Ban,
   CalendarRange,
+  CalendarDays,
   Settings,
 } from "lucide-react";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
@@ -23,8 +24,10 @@ import { LessonPlanForm } from "@/components/LessonPlanForm";
 import { LessonPlanPreview } from "@/components/LessonPlanPreview";
 import { SavedPlansList } from "@/components/SavedPlansList";
 import { TermSchemeGenerator } from "@/components/TermSchemeGenerator";
+import { AnnualSchemeGenerator } from "@/components/AnnualSchemeGenerator";
 import { ProfileSettingsModal } from "@/components/ProfileSettingsModal";
 import type {
+  DownloadGateSettings,
   LessonLanguage,
   LessonPlanFormInput,
   LessonPlanRecord,
@@ -44,9 +47,14 @@ export function DashboardClient() {
   const [demoMode, setDemoMode] = useState(!supabaseReady);
 
   const [activeTab, setActiveTab] = useState<
-    "generator" | "term_scheme" | "history"
+    "generator" | "annual_2027" | "term_scheme" | "history"
   >("generator");
   const [showProfileModal, setShowProfileModal] = useState(false);
+  const [downloadGate, setDownloadGate] = useState<DownloadGateSettings>({
+    require_approval: false,
+    template_price_lkr: 500,
+    full_price_lkr: 1000,
+  });
   const [savedPlans, setSavedPlans] = useState<LessonPlanRecord[]>([]);
   const [loadingPlans, setLoadingPlans] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<LessonPlanRecord | null>(
@@ -131,6 +139,16 @@ export function DashboardClient() {
         setProfile(prof as Profile);
       }
 
+      // Load global download approval gate settings (if migration 004 was run)
+      const { data: gateRow } = await supabase
+        .from("app_settings")
+        .select("value")
+        .eq("key", "download_gate")
+        .single();
+      if (gateRow?.value && active) {
+        setDownloadGate(gateRow.value as DownloadGateSettings);
+      }
+
       await loadPlansFromSupabase();
       if (active) setCheckingAuth(false);
     }
@@ -206,6 +224,9 @@ export function DashboardClient() {
             total_periods: form.total_periods,
             period_dates: form.period_dates,
             notes: form.notes || undefined,
+            section: form.section,
+            plan_mode: form.plan_mode,
+            lp_format: form.lp_format,
             source_file_url: form.source_url || undefined,
             source_storage_path: storagePath || undefined,
             source_mime_type: mimeType || undefined,
@@ -401,6 +422,21 @@ export function DashboardClient() {
               type="button"
               onClick={() => {
                 setSelectedPlan(null);
+                setActiveTab("annual_2027");
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-semibold transition cursor-pointer ${
+                activeTab === "annual_2027" && !selectedPlan
+                  ? "bg-white text-blue-950 shadow-xs"
+                  : "text-blue-100 hover:text-white"
+              }`}
+            >
+              <CalendarDays className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Annual 2027</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedPlan(null);
                 setActiveTab("term_scheme");
               }}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-semibold transition cursor-pointer ${
@@ -540,6 +576,18 @@ export function DashboardClient() {
             saving={savingEdit}
             schoolLogoUrl={profile?.school_logo_url || null}
             demoMode={demoMode}
+            isAdmin={profile?.role === "admin"}
+            downloadGate={downloadGate}
+          />
+        ) : activeTab === "annual_2027" ? (
+          <AnnualSchemeGenerator
+            defaultSchool={profile?.school_name || ""}
+            defaultTeacher={profile?.full_name || ""}
+            defaultLanguage={defaultLang}
+            schoolLogoUrl={profile?.school_logo_url || null}
+            demoMode={demoMode}
+            isAdmin={profile?.role === "admin"}
+            downloadGate={downloadGate}
           />
         ) : activeTab === "term_scheme" ? (
           <TermSchemeGenerator

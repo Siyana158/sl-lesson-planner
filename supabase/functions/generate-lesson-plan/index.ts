@@ -14,18 +14,30 @@ const corsHeaders = {
 };
 
 interface GenerateRequest {
-  mode?: "lesson_plan" | "term_scheme" | "worksheet";
+  mode?: "lesson_plan" | "term_scheme" | "worksheet" | "annual_scheme";
   language: "Tamil" | "Sinhala" | "English";
   school: string;
   teacher_name: string;
   grade: string;
   subject: string;
-  term: "Term 1" | "Term 2" | "Term 3";
+  term?: "Term 1" | "Term 2" | "Term 3";
   minutes_per_period?: number;
   total_periods?: number;
   period_dates?: string[];
   total_weeks?: number;
   periods_per_week?: number;
+  weekly_periods?: number;
+  annual_periods?: number;
+  section?: "secondary" | "primary" | "reform_g6";
+  plan_mode?: "full" | "template";
+  lp_format?: "general" | "english" | "primary";
+  school_type?: string;
+  calendar_label?: string;
+  calendar_config?: {
+    starts: [string, string, string];
+    days: [number, number, number];
+  };
+  term_periods?: [number, number, number];
   lesson_context?: string;
   notes?: string;
   source_file_url?: string; // Either a storage path in textbook-uploads or an external URL
@@ -212,6 +224,141 @@ Deno.serve(async (req: Request) => {
     const geminiEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(
       geminiApiKey
     )}`;
+
+    // ---- MODE 0: Full 3-Term Annual Scheme of Work (வருடாந்த வேலைத்திட்டம் - 2027) ----
+    if (mode === "annual_scheme") {
+      const section = body.section || "secondary";
+      const planMode = body.plan_mode || "full";
+      const priceLkr = planMode === "template" ? 500 : 1000;
+      const weeklyPeriods = Number(body.weekly_periods) || 5;
+      const annualPeriods = Number(body.annual_periods) || weeklyPeriods * 30;
+      const calStarts = body.calendar_config?.starts || ["2027-01-04", "2027-04-26", "2027-08-30"];
+      const calDays = body.calendar_config?.days || [64, 66, 67];
+      const tPeriods = body.term_periods || [
+        Math.round((annualPeriods * calDays[0]) / (calDays[0] + calDays[1] + calDays[2])),
+        Math.round((annualPeriods * calDays[1]) / (calDays[0] + calDays[1] + calDays[2])),
+        annualPeriods -
+          Math.round((annualPeriods * calDays[0]) / (calDays[0] + calDays[1] + calDays[2])) -
+          Math.round((annualPeriods * calDays[1]) / (calDays[0] + calDays[1] + calDays[2])),
+      ];
+
+      const sectionGuidance =
+        section === "primary"
+          ? "Primary Section (Grades 1–5): organize by Primary Themes / Competencies / Units (கருப்பொருள்கள் / தேர்ச்சிகள்) with classroom activities."
+          : section === "reform_g6"
+          ? "Grade 6 – 2027 Sri Lankan Education Reform: organize by Essential Learning Modules (அத்தியாவசிய கற்றல் மொடியூல்) and Additional Learning Modules (மேலதிக கற்றல் மொடியூல்) with numbered Learning Outcomes."
+          : "Secondary Section (Grades 6–13): organize by NIE Competency & Competency Level codes (e.g. 1.1, 1.2, 2.1...).";
+
+      const annualPrompt = `You are an expert Sri Lankan NIE Curriculum Specialist. Generate a complete 3-Term Annual Scheme of Work (வருடாந்த வேலைத்திட்டம் - 2027 / වාර්ෂික වැඩ සටහන - 2027) strictly in ${body.language} (if Tamil, use ONLY authentic Sri Lankan NIE Tamil terms: பாடசாலை, தரம், தவணை, பாடவேளை, திகதி, அலகு, தேர்ச்சி, தேர்ச்சி மட்டம், விஞ்ஞானம், அப்பியாசக் கொப்பி, மதிப்பீடு/கணிப்பீடு).
+Section Format: ${sectionGuidance}
+Details:
+- School: ${body.school}
+- Teacher: ${body.teacher_name}
+- Grade: ${body.grade}
+- Subject: ${body.subject}
+- School Calendar: ${body.calendar_label || body.school_type || "Sri Lankan 2027 Calendar"}
+- Weekly Periods: ${weeklyPeriods}, Annual Total Periods: ${annualPeriods}
+- Term 1: Starts ${calStarts[0]}, ${calDays[0]} school days, ${tPeriods[0]} periods
+- Term 2: Starts ${calStarts[1]}, ${calDays[1]} school days, ${tPeriods[1]} periods
+- Term 3: Starts ${calStarts[2]}, ${calDays[2]} school days, ${tPeriods[2]} periods
+${body.notes ? `- Syllabus / Teacher Guide Notes: ${body.notes}` : ""}
+
+Return ONLY valid JSON:
+{
+  "scheme_title": "string in ${body.language}",
+  "calendar_label": "${body.calendar_label || body.school_type || "2027"}",
+  "section_label": "string in ${body.language}",
+  "terms": [
+    {
+      "term_number": 1,
+      "term_label": "string in ${body.language}",
+      "start_date": "${calStarts[0]}",
+      "school_days": ${calDays[0]},
+      "allocated_periods": ${tPeriods[0]},
+      "items": [
+        {
+          "week_range": "Week 1-2",
+          "code": "1.1",
+          "unit_or_module": "string in ${body.language}",
+          "competency_or_outcome": "string in ${body.language}",
+          "periods": 8,
+          "teaching_aids": "string in ${body.language}",
+          "remarks": ""
+        }
+      ]
+    }
+  ]
+}
+Include ALL 3 terms (term_number 1, 2, and 3) with 4 to 6 structured rows per term whose periods sum close to each term's allocated_periods.`;
+
+      const res = await fetch(geminiEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: annualPrompt }] }],
+          generationConfig: { temperature: 0.4, responseMimeType: "application/json" },
+        }),
+      });
+      if (!res.ok) {
+        return new Response(
+          JSON.stringify({ error: `Gemini API failed (${res.status}).` }),
+          { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+      const gJson = await res.json();
+      const raw = (gJson?.candidates?.[0]?.content?.parts?.[0]?.text ?? "")
+        .replace(/^```json\s*/i, "")
+        .replace(/```\s*$/i, "")
+        .trim();
+      const parsed = JSON.parse(raw);
+
+      const { data: savedAnnual } = await supabase
+        .from("annual_schemes")
+        .insert({
+          user_id: user.id,
+          language: body.language,
+          section,
+          school_type: body.school_type || "Sinhala & Tamil Schools",
+          school: body.school,
+          teacher_name: body.teacher_name,
+          grade: body.grade,
+          subject: body.subject,
+          weekly_periods: weeklyPeriods,
+          annual_periods: annualPeriods,
+          plan_mode: planMode,
+          price_lkr: priceLkr,
+          download_status: "none",
+          calendar_config: { starts: calStarts, days: calDays },
+          generated_content: parsed,
+        })
+        .select()
+        .single();
+
+      return new Response(
+        JSON.stringify({
+          annual_scheme: savedAnnual || {
+            id: `annual-${Date.now()}`,
+            user_id: user.id,
+            language: body.language,
+            section,
+            school_type: body.school_type || "Sinhala & Tamil Schools",
+            school: body.school,
+            teacher_name: body.teacher_name,
+            grade: body.grade,
+            subject: body.subject,
+            weekly_periods: weeklyPeriods,
+            annual_periods: annualPeriods,
+            plan_mode: planMode,
+            price_lkr: priceLkr,
+            download_status: "none",
+            calendar_config: { starts: calStarts, days: calDays },
+            generated_content: parsed,
+            created_at: new Date().toISOString(),
+          },
+        }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
 
     // ---- MODE A: 12-Week Term Scheme of Work (தவணைத் திட்டம் / වාර සටහන) ----
     if (mode === "term_scheme") {
@@ -534,6 +681,7 @@ Produce the complete JSON for all ${totalPeriods} periods now.`;
     }
 
     // Save the generated lesson plan into Supabase
+    const planMode = body.plan_mode || "full";
     const { data: savedPlan, error: insertError } = await supabase
       .from("lesson_plans")
       .insert({
@@ -551,6 +699,11 @@ Produce the complete JSON for all ${totalPeriods} periods now.`;
         source_file_url: body.source_storage_path || body.source_file_url || null,
         page_from: body.page_from ?? null,
         page_to: body.page_to ?? null,
+        section: body.section || "secondary",
+        plan_mode: planMode,
+        lp_format: body.lp_format || "general",
+        price_lkr: planMode === "template" ? 500 : 1000,
+        download_status: "none",
         generated_content: generatedContent,
       })
       .select()

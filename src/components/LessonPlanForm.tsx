@@ -20,6 +20,9 @@ import { CameraScanner } from "@/components/CameraScanner";
 import type {
   LessonLanguage,
   LessonPlanFormInput,
+  LessonPlanFormat,
+  PlanMode,
+  SchoolSection,
   SchoolTerm,
 } from "@/types/lesson-plan";
 
@@ -61,6 +64,9 @@ export function LessonPlanForm({
     getOffsetDateString(1),
   ]);
   const [notes, setNotes] = useState("");
+  const [section, setSection] = useState<SchoolSection>("secondary");
+  const [lpFormat, setLpFormat] = useState<LessonPlanFormat>("general");
+  const [planMode, setPlanMode] = useState<PlanMode>("full");
 
   // Source material
   const [sourceMode, setSourceMode] = useState<
@@ -151,6 +157,9 @@ export function LessonPlanForm({
       total_periods: totalPeriods,
       period_dates: periodDates.slice(0, totalPeriods),
       notes: notes.trim(),
+      section,
+      plan_mode: planMode,
+      lp_format: lpFormat,
       source_mode: sourceMode,
       source_url: sourceMode === "url" ? sourceUrl.trim() : "",
       page_from: pageFrom.trim(),
@@ -242,6 +251,88 @@ export function LessonPlanForm({
               </label>
             );
           })}
+        </div>
+
+        {/* Section / Lesson Format & Plan Mode */}
+        <div className="mt-4 pt-4 border-t border-slate-100 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-2">
+              Lesson Plan Format (பிரிவு / வடிவம்)
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  {
+                    id: "general" as LessonPlanFormat,
+                    sec: "secondary" as SchoolSection,
+                    label: "NIE 5E (6–13)",
+                  },
+                  {
+                    id: "primary" as LessonPlanFormat,
+                    sec: "primary" as SchoolSection,
+                    label: "Primary (1–5)",
+                  },
+                  {
+                    id: "english" as LessonPlanFormat,
+                    sec: "secondary" as SchoolSection,
+                    label: "English Format",
+                  },
+                ] as const
+              ).map((fmt) => (
+                <button
+                  key={fmt.id}
+                  type="button"
+                  onClick={() => {
+                    setLpFormat(fmt.id);
+                    setSection(fmt.sec);
+                    if (fmt.id === "english") {
+                      setLanguage("English");
+                      setSubject("English Language");
+                    } else if (fmt.id === "primary") {
+                      setGrade("Grade 4");
+                    }
+                  }}
+                  className={`rounded-xl border px-2.5 py-2 text-xs font-bold transition cursor-pointer ${
+                    lpFormat === fmt.id
+                      ? "border-blue-700 bg-blue-700 text-white"
+                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  {fmt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-2">
+              Output Mode (முழுமையானது / டெம்ப்ளேட்)
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setPlanMode("full")}
+                className={`rounded-xl border px-3 py-2 text-xs font-bold transition cursor-pointer ${
+                  planMode === "full"
+                    ? "border-blue-700 bg-blue-50 text-blue-950"
+                    : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                ✅ Full AI Plan
+              </button>
+              <button
+                type="button"
+                onClick={() => setPlanMode("template")}
+                className={`rounded-xl border px-3 py-2 text-xs font-bold transition cursor-pointer ${
+                  planMode === "template"
+                    ? "border-blue-700 bg-blue-50 text-blue-950"
+                    : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                📝 Blank A4 Template
+              </button>
+            </div>
+          </div>
         </div>
       </section>
 
